@@ -151,19 +151,24 @@ object BehaviorMonitorRepository {
             // 1. 探测当前前台包名集合
             val foregroundPkgs = detectForegroundPackages()
 
-            // 2. 一次性执行 dumpsys appops（全量抓取，避免逐包拉起 su 进程开销）
+            // 2. 一次性执行 dumpsys appops（全量抓取，同时兼容 Uid 块与 Package 块格式）
             val appOpsDump = RootAppOpsRepository.execRoot("dumpsys appops").stdout
-            val newlyDetected = parseDumpsysAppOps(appOpsDump, nowMs, appByPkg, foregroundPkgs)
+            val newlyDetected = parseDumpsysAppOps(appOpsDump, nowMs, appByPkg, appByUid, foregroundPkgs)
 
             // 3. 网络连接探针 (/proc/net/tcp & tcp6)
             if (includeNetworkProbe) {
                 val sockets = probeActiveNetworkSockets(appByUid)
                 _networkFlow.value = sockets
 
-                // 将高频外连或后台静默联网事件按 2 分钟时间窗记入时间线
+                // 过滤掉本机回环代理 (127.0.0.1 / ::1)，仅将真实外部联网事件记入行为时间线
                 val bucket2Min = nowMs / 120_000L
                 val groupedByPkg = sockets
-                    .filter { it.packageName.isNotBlank() && it.remotePort != 0 }
+                    .filter {
+                        it.packageName.isNotBlank() &&
+                            it.remotePort != 0 &&
+                            !it.remoteAddress.startsWith("127.") &&
+                            it.remoteAddress != "::1"
+                    }
                     .groupBy { it.packageName }
 
                 for ((pkg, connList) in groupedByPkg) {
@@ -281,6 +286,7 @@ object BehaviorMonitorRepository {
         dumpOutput: String,
         nowMs: Long,
         appByPkg: Map<String, AppInfoItem>,
+        appByUid: Map<Int, List<AppInfoItem>>,
         foregroundPkgs: Set<String>
     ): MutableList<BehaviorEvent> {
         val events = mutableListOf<BehaviorEvent>()
@@ -289,17 +295,23 @@ object BehaviorMonitorRepository {
         var currentOp: String? = null
 
         val pkgHeaderRegex = Regex("""^\s*Package\s+([a-zA-Z0-9_.]+):""")
-        val uidHeaderRegex = Regex("""^\s*Uid\s+(\d+):""")
-        val opLineRegex = Regex("""^\s*([A-Z0-9_]{3,})\s*\(([^)]+)\):""")
-        val accessRegex = Regex("""Access:\s*\[([^\]]+)\]\s*([0-9\-:\s.]+)\s*\(\+(\S+)\s+ago\)""")
-        val rejectRegex = Regex("""Reject:\s*\[([^\]]+)\]\s*([0-9\-:\s.]+)\s*\(\+(\S+)\s+ago\)""")
+        val uidHeaderRegex = Regex("""^\s*Uid\s+(u0a\d+|\d+):""")
+        // 兼容 "OP_NAME (mode):" 以及 "OP_NAME: mode; time=+... ago" 两种格式
+        val opLineRegex = Regex("""^\s*([A-Z0-9_]{3,})(?:\s*\([^)]+\))?:""")
+        val accessRegex = Regex("""Access:\s*\[([^\]]+)\]\s*.*?\(\+(\S+)\s+ago\)""")
+        val rejectRegex = Regex("""Reject:\s*\[([^\]]+)\]\s*.*?\(\+(\S+)\s+ago\)""")
         val inlineTimeRegex = Regex("""time=\+(\S+)\s+ago""")
         val inlineRejectRegex = Regex("""rejectTime=\+(\S+)\s+ago""")
 
         for (rawLine in dumpOutput.lines()) {
             val uidMatch = uidHeaderRegex.find(rawLine)
             if (uidMatch != null) {
-                currentUid = uidMatch.groupValues[1].toIntOrNull() ?: -1
+                val rawUid = uidMatch.groupValues[1]
+                currentUid = if (rawUid.startsWith("u0a")) {
+                    10000 + (rawUid.removePrefix("u0a").toIntOrNull() ?: 0)
+                } else {
+                    rawUid.toIntOrNull() ?: -1
+                }
                 currentPkg = null
                 currentOp = null
                 continue
@@ -312,15 +324,23 @@ object BehaviorMonitorRepository {
                 continue
             }
 
-            val pkg = currentPkg ?: continue
-            val app = appByPkg[pkg] ?: continue
-            // 聚焦第三方用户应用，过滤底层系统噪声
+            // 如果当前在 Uid 块内但尚未进入 Package 子块，根据 UID 反查第三方主应用
+            val resolvedApp: AppInfoItem? = if (currentPkg != null) {
+                appByPkg[currentPkg]
+            } else if (currentUid >= 10000) {
+                val candidates = appByUid[currentUid]
+                candidates?.firstOrNull { !it.isSystemApp } ?: candidates?.firstOrNull()
+            } else {
+                null
+            }
+
+            val app = resolvedApp ?: continue
+            val pkg = app.packageName
             if (app.isSystemApp) continue
 
             val opMatch = opLineRegex.find(rawLine)
             if (opMatch != null) {
                 currentOp = opMatch.groupValues[1]
-                // 兼容单行 compact 格式
                 val tMatch = inlineTimeRegex.find(rawLine)
                 if (tMatch != null) {
                     val agoMs = parseDurationStringToMs(tMatch.groupValues[1])
@@ -380,7 +400,7 @@ object BehaviorMonitorRepository {
             val accMatch = accessRegex.find(rawLine)
             if (accMatch != null) {
                 val stateTag = accMatch.groupValues[1]
-                val agoStr = accMatch.groupValues[3]
+                val agoStr = accMatch.groupValues[2]
                 val agoMs = parseDurationStringToMs(agoStr)
                 if (agoMs in 0..86_400_000L) {
                     val ts = nowMs - agoMs
@@ -412,7 +432,7 @@ object BehaviorMonitorRepository {
             val rejMatch = rejectRegex.find(rawLine)
             if (rejMatch != null) {
                 val stateTag = rejMatch.groupValues[1]
-                val agoStr = rejMatch.groupValues[3]
+                val agoStr = rejMatch.groupValues[2]
                 val agoMs = parseDurationStringToMs(agoStr)
                 if (agoMs in 0..86_400_000L) {
                     val ts = nowMs - agoMs

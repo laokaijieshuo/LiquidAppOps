@@ -23,8 +23,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -48,7 +48,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -58,6 +57,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -81,15 +81,155 @@ import java.util.Date
 import java.util.Locale
 
 @Composable
-fun BehaviorMonitorScreen(
+fun BehaviorMonitorScrollContent(
     bgHazeState: HazeState,
-    topBarHazeState: HazeState,
     statusBarPad: Dp,
     navBarPad: Dp,
     blurRadiusDp: Dp,
-    apps: List<AppInfoItem>,
-    onOpenAppearance: () -> Unit,
+    subTab: Int,
+    onlyBackground: Boolean,
+    onlyRejected: Boolean,
+    hideLocalLoopback: Boolean,
     onJumpToApp: (String) -> Unit
+) {
+    val events by BehaviorMonitorRepository.eventsFlow.collectAsState()
+    val sockets by BehaviorMonitorRepository.networkFlow.collectAsState()
+    val isScanning by BehaviorMonitorRepository.isScanningFlow.collectAsState()
+
+    val filteredEvents = remember(events, onlyBackground, onlyRejected) {
+        events.filter { ev ->
+            (!onlyBackground || ev.isBackground) &&
+                (!onlyRejected || ev.eventType == MonitorEventType.REJECT)
+        }
+    }
+
+    val offenderRanking = remember(events) {
+        BehaviorMonitorRepository.computeOffenderRanking(events)
+    }
+
+    val visibleSockets = remember(sockets, hideLocalLoopback) {
+        if (hideLocalLoopback) {
+            sockets.filter { !it.remoteAddress.startsWith("127.") && it.remoteAddress != "::1" }
+        } else {
+            sockets
+        }
+    }
+
+    val topOffset = if (subTab == 1) statusBarPad + 206.dp else statusBarPad + 242.dp
+
+    when (subTab) {
+        0 -> {
+            if (filteredEvents.isEmpty() && !isScanning) {
+                EmptyMonitorPlaceholder(
+                    hazeState = bgHazeState,
+                    blurRadiusDp = blurRadiusDp,
+                    message = "暂无符合条件的行为记录，点击右上角刷新按钮立即执行全局探针扫描"
+                )
+            } else {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(
+                        top = topOffset,
+                        bottom = navBarPad + 94.dp,
+                        start = 16.dp,
+                        end = 16.dp
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    items(filteredEvents, key = { it.id }) { ev ->
+                        TimelineEventGlassCard(
+                            hazeState = bgHazeState,
+                            blurRadiusDp = blurRadiusDp,
+                            event = ev,
+                            onClick = { onJumpToApp(ev.packageName) }
+                        )
+                    }
+                }
+            }
+        }
+
+        1 -> {
+            if (offenderRanking.isEmpty()) {
+                EmptyMonitorPlaceholder(
+                    hazeState = bgHazeState,
+                    blurRadiusDp = blurRadiusDp,
+                    message = "暂无应用行为排行数据，请先执行一次全局探针扫描"
+                )
+            } else {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(
+                        top = topOffset,
+                        bottom = navBarPad + 94.dp,
+                        start = 16.dp,
+                        end = 16.dp
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    itemsIndexed(offenderRanking, key = { _, item -> item.packageName }) { idx, stat ->
+                        OffenderRankGlassCard(
+                            hazeState = bgHazeState,
+                            blurRadiusDp = blurRadiusDp,
+                            rank = idx + 1,
+                            stat = stat,
+                            onClick = { onJumpToApp(stat.packageName) }
+                        )
+                    }
+                }
+            }
+        }
+
+        2 -> {
+            if (visibleSockets.isEmpty()) {
+                EmptyMonitorPlaceholder(
+                    hazeState = bgHazeState,
+                    blurRadiusDp = blurRadiusDp,
+                    message = if (hideLocalLoopback) {
+                        "当前无外部 TCP 连接（已过滤 127.0.0.1 本机代理回环）"
+                    } else {
+                        "当前未检测到第三方应用活跃 TCP 套接字连接"
+                    }
+                )
+            } else {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(
+                        top = topOffset,
+                        bottom = navBarPad + 94.dp,
+                        start = 16.dp,
+                        end = 16.dp
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    items(visibleSockets, key = { "${it.uid}_${it.remoteAddress}_${it.remotePort}" }) { sock ->
+                        NetworkSocketGlassCard(
+                            hazeState = bgHazeState,
+                            blurRadiusDp = blurRadiusDp,
+                            socket = sock,
+                            onClick = { onJumpToApp(sock.packageName) }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun BehaviorMonitorTopConsole(
+    topBarHazeState: HazeState,
+    statusBarPad: Dp,
+    blurRadiusDp: Dp,
+    apps: List<AppInfoItem>,
+    subTab: Int,
+    onSubTabChange: (Int) -> Unit,
+    onlyBackground: Boolean,
+    onOnlyBackgroundChange: (Boolean) -> Unit,
+    onlyRejected: Boolean,
+    onOnlyRejectedChange: (Boolean) -> Unit,
+    hideLocalLoopback: Boolean,
+    onHideLocalLoopbackChange: (Boolean) -> Unit,
+    onOpenAppearance: () -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -99,9 +239,6 @@ fun BehaviorMonitorScreen(
     val isScanning by BehaviorMonitorRepository.isScanningFlow.collectAsState()
     val lastScanTs by BehaviorMonitorRepository.lastScanTimeFlow.collectAsState()
 
-    var subTab by remember { mutableIntStateOf(0) } // 0=全局时间线, 1=后台偷跑排行, 2=网络连接探针
-    var onlyBackground by remember { mutableStateOf(false) }
-    var onlyRejected by remember { mutableStateOf(false) }
     var bgServiceEnabled by remember {
         mutableStateOf(BehaviorMonitorRepository.isBackgroundMonitorEnabled(context))
     }
@@ -125,361 +262,282 @@ fun BehaviorMonitorScreen(
         }
     }
 
-    val filteredEvents = remember(events, onlyBackground, onlyRejected) {
-        events.filter { ev ->
-            (!onlyBackground || ev.isBackground) &&
-                (!onlyRejected || ev.eventType == MonitorEventType.REJECT)
+    val offenderCount = remember(events) {
+        BehaviorMonitorRepository.computeOffenderRanking(events).size
+    }
+    val visibleSocketCount = remember(sockets, hideLocalLoopback) {
+        if (hideLocalLoopback) {
+            sockets.count { !it.remoteAddress.startsWith("127.") && it.remoteAddress != "::1" }
+        } else {
+            sockets.size
         }
     }
-
-    val offenderRanking = remember(events) {
-        BehaviorMonitorRepository.computeOffenderRanking(events)
-    }
-
     val bgTotalCount = remember(events) { events.count { it.isBackground } }
     val rejectTotalCount = remember(events) { events.count { it.eventType == MonitorEventType.REJECT } }
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        // 滚动内容区
-        when (subTab) {
-            0 -> {
-                if (filteredEvents.isEmpty() && !isScanning) {
-                    EmptyMonitorPlaceholder(
-                        hazeState = bgHazeState,
-                        blurRadiusDp = blurRadiusDp,
-                        message = "暂无符合条件的行为记录，点击右上角刷新立即扫描"
-                    )
-                } else {
-                    LazyColumn(
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(
-                            top = statusBarPad + 236.dp,
-                            bottom = navBarPad + 94.dp,
-                            start = 16.dp,
-                            end = 16.dp
-                        ),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        items(filteredEvents, key = { it.id }) { ev ->
-                            TimelineEventGlassCard(
-                                hazeState = bgHazeState,
-                                blurRadiusDp = blurRadiusDp,
-                                event = ev,
-                                onClick = { onJumpToApp(ev.packageName) }
-                            )
-                        }
-                    }
-                }
-            }
-
-            1 -> {
-                if (offenderRanking.isEmpty()) {
-                    EmptyMonitorPlaceholder(
-                        hazeState = bgHazeState,
-                        blurRadiusDp = blurRadiusDp,
-                        message = "暂无应用行为排行数据，请先执行一次全局探针扫描"
-                    )
-                } else {
-                    LazyColumn(
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(
-                            top = statusBarPad + 236.dp,
-                            bottom = navBarPad + 94.dp,
-                            start = 16.dp,
-                            end = 16.dp
-                        ),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        itemsIndexed(offenderRanking, key = { _, item -> item.packageName }) { idx, stat ->
-                            OffenderRankGlassCard(
-                                hazeState = bgHazeState,
-                                blurRadiusDp = blurRadiusDp,
-                                rank = idx + 1,
-                                stat = stat,
-                                onClick = { onJumpToApp(stat.packageName) }
-                            )
-                        }
-                    }
-                }
-            }
-
-            2 -> {
-                if (sockets.isEmpty()) {
-                    EmptyMonitorPlaceholder(
-                        hazeState = bgHazeState,
-                        blurRadiusDp = blurRadiusDp,
-                        message = "当前未检测到第三方应用活跃 TCP 套接字连接"
-                    )
-                } else {
-                    LazyColumn(
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(
-                            top = statusBarPad + 236.dp,
-                            bottom = navBarPad + 94.dp,
-                            start = 16.dp,
-                            end = 16.dp
-                        ),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        items(sockets, key = { "${it.uid}_${it.remoteAddress}_${it.remotePort}" }) { sock ->
-                            NetworkSocketGlassCard(
-                                hazeState = bgHazeState,
-                                blurRadiusDp = blurRadiusDp,
-                                socket = sock,
-                                onClick = { onJumpToApp(sock.packageName) }
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // 顶部悬浮液态玻璃监测控制台
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = statusBarPad + 10.dp, start = 16.dp, end = 16.dp)
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = statusBarPad + 10.dp, start = 16.dp, end = 16.dp)
+    ) {
+        LiquidGlassCard(
+            hazeState = topBarHazeState,
+            shape = RoundedCornerShape(26.dp),
+            cornerRadiusDp = 26.dp,
+            blurRadius = blurRadiusDp + 4.dp,
+            tintAlpha = 0.14f,
+            modifier = Modifier.fillMaxWidth()
         ) {
-            LiquidGlassCard(
-                hazeState = topBarHazeState,
-                shape = RoundedCornerShape(26.dp),
-                cornerRadiusDp = 26.dp,
-                blurRadius = blurRadiusDp + 4.dp,
-                tintAlpha = 0.13f,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(14.dp)) {
-                    // 第一行：标题 + 调色板 + 立即扫描 + 导出CSV + 清空
+            Column(modifier = Modifier.padding(14.dp)) {
+                // 第一行：图标 + 标题 + 调色盘 + 导出CSV + 立即扫描
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(
+                                Brush.linearGradient(
+                                    listOf(LiquidPalette.EmeraldGlow, LiquidPalette.CyanGlow)
+                                )
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Radar,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(21.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "行为审计与探针",
+                            color = LiquidPalette.TextPrimary,
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        val scanInfo = if (lastScanTs > 0L) {
+                            val t = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date(lastScanTs))
+                            "扫描 $t · 后台 $bgTotalCount · 拦截 $rejectTotalCount"
+                        } else {
+                            "权限访问历史 · 前后台判定 · 网络探针"
+                        }
+                        Text(
+                            text = scanInfo,
+                            color = LiquidPalette.TextSecondary,
+                            fontSize = 11.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(6.dp))
+
+                    SmallCircleActionBtn(
+                        icon = Icons.Rounded.Palette,
+                        tint = LiquidPalette.CyanGlow,
+                        contentDesc = "换背景",
+                        onClick = onOpenAppearance
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+
+                    SmallCircleActionBtn(
+                        icon = Icons.Rounded.Download,
+                        tint = LiquidPalette.EmeraldGlow,
+                        contentDesc = "导出CSV",
+                        onClick = {
+                            val stamp = SimpleDateFormat("yyyyMMdd_HHmm", Locale.getDefault()).format(Date())
+                            csvExportLauncher.launch("LiquidAppOps_Audit_$stamp.csv")
+                        }
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clip(CircleShape)
+                            .background(LiquidPalette.CyanGlow.copy(alpha = 0.22f))
+                            .border(1.dp, LiquidPalette.CyanGlow.copy(alpha = 0.65f), CircleShape)
+                            .clickable {
+                                scope.launch {
+                                    val added = BehaviorMonitorRepository.runFullProbeScan(context, apps, true)
+                                    Toast.makeText(context, "探针扫描完成，新增 $added 条记录", Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                    ) {
+                        if (isScanning) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                strokeWidth = 2.dp,
+                                color = LiquidPalette.CyanGlow
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Rounded.Refresh,
+                                contentDescription = "立即扫描",
+                                tint = LiquidPalette.CyanGlow,
+                                modifier = Modifier.size(17.dp)
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                // 第二行：后台持续监测开关条
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color.White.copy(alpha = 0.08f))
+                        .border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(14.dp))
+                        .padding(horizontal = 12.dp, vertical = 2.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                        Icon(
+                            imageVector = if (bgServiceEnabled) Icons.Rounded.PlayArrow else Icons.Rounded.Stop,
+                            contentDescription = null,
+                            tint = if (bgServiceEnabled) LiquidPalette.EmeraldGlow else LiquidPalette.TextMuted,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = if (bgServiceEnabled) "后台持续探针已开启 (每10秒落盘)" else "开启后台持续监测 (防日志丢失)",
+                            color = LiquidPalette.TextPrimary,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Switch(
+                        checked = bgServiceEnabled,
+                        onCheckedChange = { checked ->
+                            if (checked) {
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                                    ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                                ) {
+                                    notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                } else {
+                                    BehaviorMonitorService.start(context)
+                                    bgServiceEnabled = true
+                                    Toast.makeText(context, "已开启后台持续监测", Toast.LENGTH_SHORT).show()
+                                }
+                            } else {
+                                BehaviorMonitorService.stop(context)
+                                bgServiceEnabled = false
+                                Toast.makeText(context, "已停止后台监测服务", Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = Color.White,
+                            checkedTrackColor = LiquidPalette.EmeraldGlow,
+                            uncheckedTrackColor = Color.White.copy(alpha = 0.2f)
+                        )
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                // 第三行：子视图切换胶囊
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    MonitorSubTabPill(
+                        label = "时间线 (${events.size})",
+                        icon = Icons.Rounded.Timeline,
+                        selected = subTab == 0,
+                        onClick = { onSubTabChange(0) }
+                    )
+                    MonitorSubTabPill(
+                        label = "偷跑排行 ($offenderCount)",
+                        icon = Icons.Rounded.Leaderboard,
+                        selected = subTab == 1,
+                        onClick = { onSubTabChange(1) }
+                    )
+                    MonitorSubTabPill(
+                        label = "联网探针 ($visibleSocketCount)",
+                        icon = Icons.Rounded.Lan,
+                        selected = subTab == 2,
+                        onClick = { onSubTabChange(2) }
+                    )
+                }
+
+                // 第四行：按当前子视图展示快捷过滤器
+                if (subTab == 0) {
+                    Spacer(modifier = Modifier.height(8.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(38.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(
-                                    Brush.linearGradient(
-                                        listOf(LiquidPalette.EmeraldGlow, LiquidPalette.CyanGlow)
-                                    )
-                                ),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Radar,
-                                contentDescription = null,
-                                tint = Color.White,
-                                modifier = Modifier.size(21.dp)
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            TinyToggleChip(
+                                label = "仅后台偷跑",
+                                active = onlyBackground,
+                                activeColor = LiquidPalette.AmberGlow,
+                                onClick = { onOnlyBackgroundChange(!onlyBackground) }
+                            )
+                            TinyToggleChip(
+                                label = "仅已拦截",
+                                active = onlyRejected,
+                                activeColor = LiquidPalette.RoseGlow,
+                                onClick = { onOnlyRejectedChange(!onlyRejected) }
                             )
                         }
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "行为审计与探针",
-                                color = LiquidPalette.TextPrimary,
-                                fontSize = 17.sp,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1
-                            )
-                            val scanInfo = if (lastScanTs > 0L) {
-                                val t = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date(lastScanTs))
-                                "上次扫描 $t · 后台偷跑 $bgTotalCount · 拦截 $rejectTotalCount"
-                            } else {
-                                "四源融合监测：权限历史 / 前后台 / 网络套接字"
-                            }
-                            Text(
-                                text = scanInfo,
-                                color = LiquidPalette.TextSecondary,
-                                fontSize = 10.5.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-
-                        // 换背景按钮
-                        SmallCircleActionBtn(
-                            icon = Icons.Rounded.Palette,
-                            tint = LiquidPalette.CyanGlow,
-                            contentDesc = "换背景",
-                            onClick = onOpenAppearance
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-
-                        // 导出 CSV
-                        SmallCircleActionBtn(
-                            icon = Icons.Rounded.Download,
-                            tint = LiquidPalette.EmeraldGlow,
-                            contentDesc = "导出CSV",
-                            onClick = {
-                                val stamp = SimpleDateFormat("yyyyMMdd_HHmm", Locale.getDefault()).format(Date())
-                                csvExportLauncher.launch("LiquidAppOps_Audit_$stamp.csv")
-                            }
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-
-                        // 立即扫描
-                        Box(
-                            contentAlignment = Alignment.Center,
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier
-                                .size(32.dp)
                                 .clip(CircleShape)
-                                .background(LiquidPalette.CyanGlow.copy(alpha = 0.22f))
-                                .border(1.dp, LiquidPalette.CyanGlow.copy(alpha = 0.65f), CircleShape)
+                                .background(Color.White.copy(alpha = 0.08f))
                                 .clickable {
                                     scope.launch {
-                                        val added = BehaviorMonitorRepository.runFullProbeScan(context, apps, true)
-                                        Toast.makeText(context, "探针扫描完成，新增 $added 条记录", Toast.LENGTH_SHORT).show()
+                                        BehaviorMonitorRepository.clearPersistedLogs(context)
+                                        Toast.makeText(context, "已清空本地审计记录", Toast.LENGTH_SHORT).show()
                                     }
                                 }
+                                .padding(horizontal = 9.dp, vertical = 4.dp)
                         ) {
-                            if (isScanning) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(16.dp),
-                                    strokeWidth = 2.dp,
-                                    color = LiquidPalette.CyanGlow
-                                )
-                            } else {
-                                Icon(
-                                    imageVector = Icons.Rounded.Refresh,
-                                    contentDescription = "立即扫描",
-                                    tint = LiquidPalette.CyanGlow,
-                                    modifier = Modifier.size(17.dp)
-                                )
-                            }
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    // 第二行：后台持续监测开关条
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(Color.White.copy(alpha = 0.08f))
-                            .border(1.dp, Color.White.copy(alpha = 0.20f), RoundedCornerShape(14.dp))
-                            .padding(horizontal = 12.dp, vertical = 4.dp)
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                             Icon(
-                                imageVector = if (bgServiceEnabled) Icons.Rounded.PlayArrow else Icons.Rounded.Stop,
-                                contentDescription = null,
-                                tint = if (bgServiceEnabled) LiquidPalette.EmeraldGlow else LiquidPalette.TextMuted,
-                                modifier = Modifier.size(16.dp)
+                                imageVector = Icons.Rounded.DeleteSweep,
+                                contentDescription = "清空",
+                                tint = LiquidPalette.TextMuted,
+                                modifier = Modifier.size(13.dp)
                             )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = if (bgServiceEnabled) "后台持续探针已开启 (每10秒增量落盘)" else "后台持续监测已暂停",
-                                color = LiquidPalette.TextPrimary,
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.Medium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            Spacer(modifier = Modifier.width(3.dp))
+                            Text("清空", color = LiquidPalette.TextMuted, fontSize = 11.sp)
                         }
-                        Switch(
-                            checked = bgServiceEnabled,
-                            onCheckedChange = { checked ->
-                                if (checked) {
-                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                                        ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-                                    ) {
-                                        notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                                    } else {
-                                        BehaviorMonitorService.start(context)
-                                        bgServiceEnabled = true
-                                        Toast.makeText(context, "已开启后台持续监测", Toast.LENGTH_SHORT).show()
-                                    }
-                                } else {
-                                    BehaviorMonitorService.stop(context)
-                                    bgServiceEnabled = false
-                                    Toast.makeText(context, "已停止后台监测服务", Toast.LENGTH_SHORT).show()
-                                }
-                            },
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = Color.White,
-                                checkedTrackColor = LiquidPalette.EmeraldGlow,
-                                uncheckedTrackColor = Color.White.copy(alpha = 0.2f)
-                            )
-                        )
                     }
-
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    // 第三行：子视图切换胶囊 + 快捷过滤
+                } else if (subTab == 2) {
+                    Spacer(modifier = Modifier.height(8.dp))
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        MonitorSubTabPill(
-                            label = "全局时间线 (${events.size})",
-                            icon = Icons.Rounded.Timeline,
-                            selected = subTab == 0,
-                            onClick = { subTab = 0 }
+                        Text(
+                            text = "来源: /proc/net/tcp & tcp6",
+                            color = LiquidPalette.TextMuted,
+                            fontSize = 11.sp
                         )
-                        MonitorSubTabPill(
-                            label = "偷跑排行 (${offenderRanking.size})",
-                            icon = Icons.Rounded.Leaderboard,
-                            selected = subTab == 1,
-                            onClick = { subTab = 1 }
+                        TinyToggleChip(
+                            label = if (hideLocalLoopback) "已隐藏 127.0.0.1 回环" else "显示全部套接字",
+                            active = hideLocalLoopback,
+                            activeColor = LiquidPalette.CyanGlow,
+                            onClick = { onHideLocalLoopbackChange(!hideLocalLoopback) }
                         )
-                        MonitorSubTabPill(
-                            label = "联网探针 (${sockets.size})",
-                            icon = Icons.Rounded.Lan,
-                            selected = subTab == 2,
-                            onClick = { subTab = 2 }
-                        )
-                    }
-
-                    if (subTab == 0) {
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                TinyToggleChip(
-                                    label = "仅后台偷跑",
-                                    active = onlyBackground,
-                                    activeColor = LiquidPalette.AmberGlow,
-                                    onClick = { onlyBackground = !onlyBackground }
-                                )
-                                TinyToggleChip(
-                                    label = "仅已拦截",
-                                    active = onlyRejected,
-                                    activeColor = LiquidPalette.RoseGlow,
-                                    onClick = { onlyRejected = !onlyRejected }
-                                )
-                            }
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier
-                                    .clip(CircleShape)
-                                    .background(Color.White.copy(alpha = 0.08f))
-                                    .clickable {
-                                        scope.launch {
-                                            BehaviorMonitorRepository.clearPersistedLogs(context)
-                                            Toast.makeText(context, "已清空本地审计记录", Toast.LENGTH_SHORT).show()
-                                        }
-                                    }
-                                    .padding(horizontal = 9.dp, vertical = 4.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.DeleteSweep,
-                                    contentDescription = "清空",
-                                    tint = LiquidPalette.TextMuted,
-                                    modifier = Modifier.size(13.dp)
-                                )
-                                Spacer(modifier = Modifier.width(3.dp))
-                                Text("清空", color = LiquidPalette.TextMuted, fontSize = 11.sp)
-                            }
-                        }
                     }
                 }
             }
@@ -489,7 +547,7 @@ fun BehaviorMonitorScreen(
 
 @Composable
 private fun SmallCircleActionBtn(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    icon: ImageVector,
     tint: Color,
     contentDesc: String,
     onClick: () -> Unit
@@ -510,7 +568,7 @@ private fun SmallCircleActionBtn(
 @Composable
 private fun MonitorSubTabPill(
     label: String,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    icon: ImageVector,
     selected: Boolean,
     onClick: () -> Unit
 ) {

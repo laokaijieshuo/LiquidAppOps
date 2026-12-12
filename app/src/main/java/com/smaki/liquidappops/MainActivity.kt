@@ -99,7 +99,8 @@ import com.smaki.liquidappops.model.AppInfoItem
 import com.smaki.liquidappops.model.AppOpItem
 import com.smaki.liquidappops.model.OpMode
 import com.smaki.liquidappops.service.BehaviorMonitorService
-import com.smaki.liquidappops.ui.monitor.BehaviorMonitorScreen
+import com.smaki.liquidappops.ui.monitor.BehaviorMonitorScrollContent
+import com.smaki.liquidappops.ui.monitor.BehaviorMonitorTopConsole
 import com.smaki.liquidappops.ui.theme.LiquidGlassCard
 import com.smaki.liquidappops.ui.theme.LiquidPalette
 import com.smaki.liquidappops.ui.theme.LiquidWallpaperBackground
@@ -138,6 +139,10 @@ fun LiquidAppOpsScreen() {
     var bgConfig by remember { mutableStateOf(BackgroundPreferences.loadConfig(context)) }
     var showAppearanceSheet by remember { mutableStateOf(false) }
     var mainTab by remember { mutableIntStateOf(0) } // 0=权限控制, 1=行为监测
+    var monitorSubTab by remember { mutableIntStateOf(0) } // 0=全局时间线, 1=偷跑排行, 2=联网探针
+    var monitorOnlyBg by remember { mutableStateOf(false) }
+    var monitorOnlyRejected by remember { mutableStateOf(false) }
+    var monitorHideLoopback by remember { mutableStateOf(true) }
 
     val imagePickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
@@ -263,14 +268,15 @@ fun LiquidAppOpsScreen() {
                                 }
                             }
                         } else {
-                            BehaviorMonitorScreen(
+                            BehaviorMonitorScrollContent(
                                 bgHazeState = bgHazeState,
-                                topBarHazeState = topBarHazeState,
                                 statusBarPad = statusBarPad,
                                 navBarPad = navBarPad,
                                 blurRadiusDp = dynamicBlurDp,
-                                apps = apps,
-                                onOpenAppearance = { showAppearanceSheet = true },
+                                subTab = monitorSubTab,
+                                onlyBackground = monitorOnlyBg,
+                                onlyRejected = monitorOnlyRejected,
+                                hideLocalLoopback = monitorHideLoopback,
                                 onJumpToApp = { pkg ->
                                     val target = apps.find { it.packageName == pkg }
                                     if (target != null) {
@@ -283,7 +289,7 @@ fun LiquidAppOpsScreen() {
                         }
                     }
 
-                    // 仅在“权限控制”主标签下显示首页搜索控制舱（行为监测标签自带顶部控制台）
+                    // 顶层悬浮玻璃控制台（独立于 .haze(state = topBarHazeState) 之外，避免自身被模糊遮挡）
                     if (mainTab == 0) {
                         val filteredCount = remember(apps, searchQuery, showSystemApps) {
                             apps.count { app ->
@@ -483,6 +489,22 @@ fun LiquidAppOpsScreen() {
                                 }
                             }
                         }
+                    } else {
+                        BehaviorMonitorTopConsole(
+                            topBarHazeState = topBarHazeState,
+                            statusBarPad = statusBarPad,
+                            blurRadiusDp = dynamicBlurDp,
+                            apps = apps,
+                            subTab = monitorSubTab,
+                            onSubTabChange = { monitorSubTab = it },
+                            onlyBackground = monitorOnlyBg,
+                            onOnlyBackgroundChange = { monitorOnlyBg = it },
+                            onlyRejected = monitorOnlyRejected,
+                            onOnlyRejectedChange = { monitorOnlyRejected = it },
+                            hideLocalLoopback = monitorHideLoopback,
+                            onHideLocalLoopbackChange = { monitorHideLoopback = it },
+                            onOpenAppearance = { showAppearanceSheet = true }
+                        )
                     }
 
                     // 底部悬浮液态玻璃导航胶囊（权限控制 <-> 行为监测）

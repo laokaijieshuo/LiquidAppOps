@@ -155,19 +155,19 @@ object RootAppOpsRepository {
         "ESTABLISH_VPN_SERVICE" to ("建立 VPN 服务" to "系统与安全"),
         "INTERACT_ACROSS_PROFILES" to ("跨工作资料/分身应用交互" to "系统与安全"),
 
-        // MIUI / 澎湃OS 专属操作
-        "MIUI_SERVICE_COMPONENT" to ("关联启动 / 链式唤醒" to "MIUI 专属"),
-        "MIUI_AUTO_START" to ("MIUI 允许自启动" to "MIUI 专属"),
-        "MIUI_BACKGROUND_START_ACTIVITY" to ("MIUI 后台弹出界面" to "MIUI 专属"),
-        "MIUI_SHOW_WHEN_LOCKED" to ("MIUI 锁屏显示界面" to "MIUI 专属"),
-        "MIUI_READ_NOTIFICATION" to ("MIUI 读取通知" to "MIUI 专属"),
-        "MIUI_VIRTUAL_READ_CONTACTS" to ("MIUI 空白通行证 - 通讯录" to "MIUI 专属"),
-        "MIUI_VIRTUAL_READ_CALL_LOG" to ("MIUI 空白通行证 - 通话记录" to "MIUI 专属"),
-        "MIUI_VIRTUAL_READ_SMS" to ("MIUI 空白通行证 - 短信" to "MIUI 专属"),
-        "MIUI_VIRTUAL_READ_PHONE_STATE" to ("MIUI 空白通行证 - 设备信息" to "MIUI 专属"),
-        "MIUI_VIRTUAL_READ_CALENDAR" to ("MIUI 空白通行证 - 日历" to "MIUI 专属"),
-        "MIUI_NFC" to ("MIUI 使用 NFC 功能" to "MIUI 专属"),
-        "MIUI_GET_INSTALLED_APPS" to ("MIUI 读取应用列表" to "MIUI 专属")
+        // MIUI / 澎湃OS 专属操作（直接并入标准分类，不再单独分出“MIUI 专属”标签）
+        "MIUI_SERVICE_COMPONENT" to ("关联启动 / 链式唤醒" to "后台与自启"),
+        "MIUI_AUTO_START" to ("允许自启动" to "后台与自启"),
+        "MIUI_BACKGROUND_START_ACTIVITY" to ("后台弹出界面" to "界面与交互"),
+        "MIUI_SHOW_WHEN_LOCKED" to ("锁屏显示界面" to "界面与交互"),
+        "MIUI_READ_NOTIFICATION" to ("读取系统通知" to "界面与交互"),
+        "MIUI_VIRTUAL_READ_CONTACTS" to ("空白通行证 - 通讯录" to "通讯与社交"),
+        "MIUI_VIRTUAL_READ_CALL_LOG" to ("空白通行证 - 通话记录" to "通讯与社交"),
+        "MIUI_VIRTUAL_READ_SMS" to ("空白通行证 - 短信" to "通讯与社交"),
+        "MIUI_VIRTUAL_READ_PHONE_STATE" to ("空白通行证 - 设备信息" to "隐私与剪贴板"),
+        "MIUI_VIRTUAL_READ_CALENDAR" to ("空白通行证 - 日历" to "通讯与社交"),
+        "MIUI_NFC" to ("使用 NFC 功能" to "传感器与设备"),
+        "MIUI_GET_INSTALLED_APPS" to ("读取应用列表" to "隐私与剪贴板")
     )
 
     private val tokenWords = mapOf(
@@ -449,7 +449,9 @@ object RootAppOpsRepository {
             opName.contains("CAMERA") || opName.contains("AUDIO") || opName.contains("MICROPHONE") -> "相机与麦克风"
             opName.contains("SMS") || opName.contains("CALL") || opName.contains("CONTACT") || opName.contains("CALENDAR") -> "通讯与社交"
             opName.contains("BLUETOOTH") || opName.contains("SENSOR") || opName.contains("VIBRATE") || opName.contains("NFC") -> "传感器与设备"
-            opName.contains("MIUI") -> "MIUI 专属"
+            opName.contains("AUTO_START") || opName.contains("SERVICE_COMPONENT") -> "后台与自启"
+            opName.contains("SHOW_WHEN_LOCKED") || opName.contains("START_ACTIVITY") || opName.contains("NOTIFICATION") -> "界面与交互"
+            opName.contains("INSTALLED_APPS") || opName.contains("VIRTUAL_") -> "隐私与剪贴板"
             else -> "系统与安全"
         }
     }
