@@ -131,7 +131,7 @@ class MainActivity : ComponentActivity() {
 
     /**
      * 主动向系统显示调度器申请当前分辨率下的最高刷新率（120Hz / 144Hz），
-     * 避免 MIUI 14 将未列入白名单的第三方应用默认锁定在 60Hz。
+     * 并同时通过 Surface.setFrameRate 穿透 Android 13 / MIUI 14 的 60Hz 限频。
      */
     @Suppress("DEPRECATION")
     private fun enableHighRefreshRate() {
@@ -147,6 +147,7 @@ class MainActivity : ComponentActivity() {
                 .filter { it.physicalWidth == activeMode.physicalWidth && it.physicalHeight == activeMode.physicalHeight }
                 .maxByOrNull { it.refreshRate }
 
+            val targetHz = bestMode?.refreshRate ?: 144f
             val params = window.attributes
             if (bestMode != null) {
                 params.preferredDisplayModeId = bestMode.modeId
@@ -155,7 +156,38 @@ class MainActivity : ComponentActivity() {
                 params.preferredRefreshRate = 144f
             }
             window.attributes = params
+
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+                window.decorView.post {
+                    try {
+                        val surfaceControl = window.decorView.rootSurfaceControl
+                        // 反射或 Surface 帧率提示，告知 SurfaceFlinger 本窗口需要恒定最高刷
+                        val surfaceField = window.decorView.viewRootImplClassSurface()
+                        if (surfaceField != null && surfaceField.isValid) {
+                            surfaceField.setFrameRate(
+                                targetHz,
+                                android.view.Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE,
+                                android.view.Surface.CHANGE_FRAME_RATE_ALWAYS
+                            )
+                        }
+                        surfaceControl?.let { }
+                    } catch (_: Throwable) {
+                    }
+                }
+            }
         } catch (_: Throwable) {
+        }
+    }
+
+    private fun android.view.View.viewRootImplClassSurface(): android.view.Surface? {
+        return try {
+            val getViewRootImpl = android.view.View::class.java.getMethod("getViewRootImpl")
+            val viewRootImpl = getViewRootImpl.invoke(this) ?: return null
+            val mSurfaceField = viewRootImpl.javaClass.getDeclaredField("mSurface")
+            mSurfaceField.isAccessible = true
+            mSurfaceField.get(viewRootImpl) as? android.view.Surface
+        } catch (_: Throwable) {
+            null
         }
     }
 }
@@ -423,6 +455,18 @@ fun LiquidAppOpsScreen() {
                                                 .clip(CircleShape)
                                                 .background(rootColor.copy(alpha = 0.18f))
                                                 .border(1.dp, rootColor.copy(alpha = 0.65f), CircleShape)
+                                                .clickable {
+                                                    scope.launch {
+                                                        val ok = RootAppOpsRepository.checkRootAvailable()
+                                                        hasRoot = ok
+                                                        if (ok) {
+                                                            val msg = RootAppOpsRepository.unlockHighRefreshRateViaRoot(context.packageName)
+                                                            Toast.makeText(context, "ROOT 已连接 · $msg", Toast.LENGTH_SHORT).show()
+                                                        } else {
+                                                            Toast.makeText(context, "未获取到 Root，请在 KernelSU 管理器中授予本应用权限", Toast.LENGTH_LONG).show()
+                                                        }
+                                                    }
+                                                }
                                                 .padding(horizontal = 9.dp, vertical = 5.dp)
                                         ) {
                                             Box(
@@ -629,10 +673,16 @@ fun LiquidAppOpsScreen() {
                                         onSelectMode = { newMode ->
                                             scope.launch {
                                                 val ok = RootAppOpsRepository.setAppOpMode(currentApp.packageName, op.opName, newMode)
-                                                if (ok) {
+                                                // 立即从系统重新拉取真实生效的 AppOps 状态，杜绝表面修改但实际未生效
+                                                val refreshed = RootAppOpsRepository.getAppOpsForPackage(currentApp.packageName)
+                                                if (refreshed.isNotEmpty()) {
+                                                    appOpsList = refreshed
+                                                } else if (ok) {
                                                     appOpsList = appOpsList.map {
                                                         if (it.opName == op.opName) it.copy(mode = newMode) else it
                                                     }
+                                                }
+                                                if (ok) {
                                                     if (op.opName == "MANAGE_EXTERNAL_STORAGE" && newMode == OpMode.ALLOW) {
                                                         Toast.makeText(
                                                             context,
@@ -641,7 +691,7 @@ fun LiquidAppOpsScreen() {
                                                         ).show()
                                                     }
                                                 } else {
-                                                    Toast.makeText(context, "执行失败，请检查 Root 权限", Toast.LENGTH_SHORT).show()
+                                                    Toast.makeText(context, "执行失败，请点击顶栏 ROOT 标签检查授权", Toast.LENGTH_SHORT).show()
                                                 }
                                             }
                                         },

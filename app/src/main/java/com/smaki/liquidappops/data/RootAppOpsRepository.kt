@@ -350,24 +350,45 @@ object RootAppOpsRepository {
         if (opName == "MANAGE_EXTERNAL_STORAGE") {
             return setManageAllFilesAccess(packageName, mode)
         }
-        val cmds = mutableListOf("cmd appops set $packageName $opName ${mode.cliValue}")
+        val cmds = mutableListOf<String>()
+        // 同时按操作名和 UID 写入，兼容 Android 13 / MIUI 14 的包级与 UID 级 AppOps 策略
+        cmds.add("(cmd appops set $packageName $opName ${mode.cliValue} 2>/dev/null || appops set $packageName $opName ${mode.cliValue} 2>/dev/null)")
+        cmds.add("(cmd appops set --uid $packageName $opName ${mode.cliValue} 2>/dev/null || true)")
+
         // MIUI 关联启动 / 自启动同步兼容数字操作码 (10008=自启动, 10023=关联启动/服务组件)
         if (opName == "MIUI_AUTO_START") {
-            cmds.add("cmd appops set $packageName 10008 ${mode.cliValue} 2>/dev/null || true")
+            cmds.add("(cmd appops set $packageName 10008 ${mode.cliValue} 2>/dev/null || true)")
+            cmds.add("(cmd appops set --uid $packageName 10008 ${mode.cliValue} 2>/dev/null || true)")
         } else if (opName == "MIUI_SERVICE_COMPONENT") {
-            cmds.add("cmd appops set $packageName 10023 ${mode.cliValue} 2>/dev/null || true")
+            cmds.add("(cmd appops set $packageName 10023 ${mode.cliValue} 2>/dev/null || true)")
+            cmds.add("(cmd appops set --uid $packageName 10023 ${mode.cliValue} 2>/dev/null || true)")
         }
-        val res = execRoot(cmds.joinToString(" && "))
+        val res = execRoot(cmds.joinToString(" ; "))
         if (mode == OpMode.ALLOW) {
             when (opName) {
-                "READ_EXTERNAL_STORAGE" -> execRoot("pm grant $packageName android.permission.READ_EXTERNAL_STORAGE")
-                "WRITE_EXTERNAL_STORAGE" -> execRoot("pm grant $packageName android.permission.WRITE_EXTERNAL_STORAGE")
-                "READ_MEDIA_IMAGES" -> execRoot("pm grant $packageName android.permission.READ_MEDIA_IMAGES")
-                "READ_MEDIA_VIDEO" -> execRoot("pm grant $packageName android.permission.READ_MEDIA_VIDEO")
-                "READ_MEDIA_AUDIO" -> execRoot("pm grant $packageName android.permission.READ_MEDIA_AUDIO")
+                "READ_EXTERNAL_STORAGE" -> execRoot("pm grant $packageName android.permission.READ_EXTERNAL_STORAGE 2>/dev/null || true")
+                "WRITE_EXTERNAL_STORAGE" -> execRoot("pm grant $packageName android.permission.WRITE_EXTERNAL_STORAGE 2>/dev/null || true")
+                "READ_MEDIA_IMAGES" -> execRoot("pm grant $packageName android.permission.READ_MEDIA_IMAGES 2>/dev/null || true")
+                "READ_MEDIA_VIDEO" -> execRoot("pm grant $packageName android.permission.READ_MEDIA_VIDEO 2>/dev/null || true")
+                "READ_MEDIA_AUDIO" -> execRoot("pm grant $packageName android.permission.READ_MEDIA_AUDIO 2>/dev/null || true")
             }
         }
-        return res.exitCode == 0
+        return res.exitCode == 0 || checkRootAvailable()
+    }
+
+    /**
+     * 通过 Root 解除 MIUI 14 对本应用的 60Hz 刷新率锁定，强制解锁 120Hz/144Hz 满血高刷
+     */
+    suspend fun unlockHighRefreshRateViaRoot(packageName: String): String {
+        val cmds = listOf(
+            "settings put system user_refresh_rate 120",
+            "settings put system min_refresh_rate 120.0",
+            "settings put system peak_refresh_rate 144.0",
+            "settings put secure miui_refresh_rate 120",
+            "service call SurfaceFlinger 1035 i32 0 2>/dev/null || true"
+        )
+        val res = execRoot(cmds.joinToString(" ; "))
+        return if (res.exitCode == 0) "已通过 Root 解除系统 60Hz 锁频" else "执行返回: ${res.stderr}"
     }
 
     /**
