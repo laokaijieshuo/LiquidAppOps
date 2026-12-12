@@ -194,15 +194,17 @@ object BehaviorMonitorRepository {
                 }
             }
 
-            // 4. 去重合并并落盘
+            // 4. 去重合并并落盘（严格保证 id 唯一，防止 LazyColumn 重复 Key 崩溃）
             var addedCount = 0
+            val existingIds = _eventsFlow.value.mapTo(HashSet()) { it.id }
             val merged = _eventsFlow.value.toMutableList()
             val newLines = mutableListOf<String>()
 
             for (ev in newlyDetected) {
                 val fp = buildFingerprint(ev)
-                if (!seenFingerprints.contains(fp)) {
+                if (!seenFingerprints.contains(fp) && !existingIds.contains(ev.id)) {
                     seenFingerprints.add(fp)
+                    existingIds.add(ev.id)
                     merged.add(ev)
                     newLines.add(toJsonLine(ev))
                     addedCount++
@@ -211,19 +213,25 @@ object BehaviorMonitorRepository {
 
             if (addedCount > 0) {
                 val sortedTrimmed = merged
+                    .distinctBy { it.id }
                     .sortedByDescending { it.timestampMs }
                     .take(MAX_PERSISTED_EVENTS)
                 _eventsFlow.value = sortedTrimmed
                 appendJsonLines(context, newLines)
             } else {
                 // 刷新现有条目的相对时间展示
-                _eventsFlow.value = _eventsFlow.value.map {
-                    it.copy(relativeTimeText = formatRelativeTime(nowMs - it.timestampMs))
-                }
+                _eventsFlow.value = _eventsFlow.value
+                    .distinctBy { it.id }
+                    .map {
+                        it.copy(relativeTimeText = formatRelativeTime(nowMs - it.timestampMs))
+                    }
             }
 
             _lastScanTimeFlow.value = nowMs
             addedCount
+        } catch (t: Throwable) {
+            t.printStackTrace()
+            0
         } finally {
             _isScanningFlow.value = false
         }
