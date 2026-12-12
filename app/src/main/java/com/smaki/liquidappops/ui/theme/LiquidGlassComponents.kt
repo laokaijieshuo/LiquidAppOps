@@ -62,17 +62,6 @@ fun LiquidWallpaperBackground(
     config: BackgroundConfig,
     modifier: Modifier = Modifier
 ) {
-    val transition = rememberInfiniteTransition(label = "liquid_aurora")
-    val phase by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = (2 * Math.PI).toFloat(),
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 18000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "phase"
-    )
-
     Box(modifier = modifier.fillMaxSize()) {
         val customBmp = config.customBitmap
         if (config.preset == WallpaperPreset.CUSTOM_IMAGE && customBmp != null) {
@@ -119,45 +108,36 @@ fun LiquidWallpaperBackground(
                     val w = size.width
                     val h = size.height
 
-                    val c1 = Offset(
-                        x = w * (0.22f + 0.16f * cos(phase)),
-                        y = h * (0.16f + 0.08f * sin(phase))
-                    )
+                    val c1 = Offset(x = w * 0.24f, y = h * 0.18f)
                     drawCircle(
                         brush = Brush.radialGradient(
-                            colors = listOf(orb1Color.copy(alpha = 0.50f), Color.Transparent),
+                            colors = listOf(orb1Color.copy(alpha = 0.52f), Color.Transparent),
                             center = c1,
-                            radius = w * 0.75f
+                            radius = w * 0.78f
                         ),
-                        radius = w * 0.75f,
+                        radius = w * 0.78f,
                         center = c1
                     )
 
-                    val c2 = Offset(
-                        x = w * (0.82f + 0.14f * sin(phase * 0.85f)),
-                        y = h * (0.45f + 0.12f * cos(phase * 0.85f))
-                    )
+                    val c2 = Offset(x = w * 0.80f, y = h * 0.46f)
                     drawCircle(
                         brush = Brush.radialGradient(
-                            colors = listOf(orb2Color.copy(alpha = 0.44f), Color.Transparent),
+                            colors = listOf(orb2Color.copy(alpha = 0.46f), Color.Transparent),
                             center = c2,
-                            radius = w * 0.80f
+                            radius = w * 0.82f
                         ),
-                        radius = w * 0.80f,
+                        radius = w * 0.82f,
                         center = c2
                     )
 
-                    val c3 = Offset(
-                        x = w * (0.30f + 0.18f * sin(phase * 1.15f)),
-                        y = h * (0.84f + 0.08f * cos(phase * 1.15f))
-                    )
+                    val c3 = Offset(x = w * 0.32f, y = h * 0.82f)
                     drawCircle(
                         brush = Brush.radialGradient(
-                            colors = listOf(orb3Color.copy(alpha = 0.34f), Color.Transparent),
+                            colors = listOf(orb3Color.copy(alpha = 0.36f), Color.Transparent),
                             center = c3,
-                            radius = w * 0.72f
+                            radius = w * 0.74f
                         ),
-                        radius = w * 0.72f,
+                        radius = w * 0.74f,
                         center = c3
                     )
                 }

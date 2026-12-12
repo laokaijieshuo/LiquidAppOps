@@ -111,6 +111,7 @@ import kotlinx.coroutines.launch
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableHighRefreshRate()
         enableEdgeToEdge()
         setContent {
             MaterialTheme(
@@ -125,6 +126,36 @@ class MainActivity : ComponentActivity() {
                     LiquidAppOpsScreen()
                 }
             }
+        }
+    }
+
+    /**
+     * 主动向系统显示调度器申请当前分辨率下的最高刷新率（120Hz / 144Hz），
+     * 避免 MIUI 14 将未列入白名单的第三方应用默认锁定在 60Hz。
+     */
+    @Suppress("DEPRECATION")
+    private fun enableHighRefreshRate() {
+        try {
+            val currentDisplay = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+                display
+            } else {
+                windowManager.defaultDisplay
+            } ?: return
+
+            val activeMode = currentDisplay.mode
+            val bestMode = currentDisplay.supportedModes
+                .filter { it.physicalWidth == activeMode.physicalWidth && it.physicalHeight == activeMode.physicalHeight }
+                .maxByOrNull { it.refreshRate }
+
+            val params = window.attributes
+            if (bestMode != null) {
+                params.preferredDisplayModeId = bestMode.modeId
+                params.preferredRefreshRate = bestMode.refreshRate
+            } else {
+                params.preferredRefreshRate = 144f
+            }
+            window.attributes = params
+        } catch (_: Throwable) {
         }
     }
 }
