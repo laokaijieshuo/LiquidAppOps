@@ -113,7 +113,8 @@ class MainActivity : ComponentActivity() {
 fun LiquidAppOpsScreen() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val hazeState = remember { HazeState() }
+    val bgHazeState = remember { HazeState() }
+    val topBarHazeState = remember { HazeState() }
 
     var hasRoot by remember { mutableStateOf<Boolean?>(null) }
     var apps by remember { mutableStateOf<List<AppInfoItem>>(emptyList()) }
@@ -165,13 +166,17 @@ fun LiquidAppOpsScreen() {
             }
 
             Box(modifier = Modifier.fillMaxSize()) {
-                // 底层：极光背景 + 滚动列表共同作为 Haze 实时模糊采集源，卡片滚动经过顶栏时产生真实折射模糊
+                // 底层与列表容器：作为顶栏的 Haze 采集源；列表卡片自身仅采样最底层的极光背景，避免自我模糊遮挡文字
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .haze(state = hazeState)
+                        .haze(state = topBarHazeState)
                 ) {
-                    LiquidAuroraBackground(modifier = Modifier.fillMaxSize())
+                    LiquidAuroraBackground(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .haze(state = bgHazeState)
+                    )
 
                     if (isLoadingApps) {
                         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -190,7 +195,7 @@ fun LiquidAppOpsScreen() {
                         ) {
                             items(filteredApps, key = { it.packageName }) { app ->
                                 AppItemGlassRow(
-                                    hazeState = hazeState,
+                                    hazeState = bgHazeState,
                                     app = app,
                                     onClick = { openAppDetails(app) }
                                 )
@@ -199,14 +204,14 @@ fun LiquidAppOpsScreen() {
                     }
                 }
 
-                // 顶层：悬浮液态玻璃控制舱
+                // 顶层：悬浮液态玻璃控制舱（实时模糊下方滚动的列表与极光）
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(top = statusBarPad + 10.dp, start = 16.dp, end = 16.dp)
                 ) {
                     LiquidGlassCard(
-                        hazeState = hazeState,
+                        hazeState = topBarHazeState,
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(26.dp),
                         cornerRadiusDp = 26.dp,
@@ -384,9 +389,13 @@ fun LiquidAppOpsScreen() {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .haze(state = hazeState)
+                        .haze(state = topBarHazeState)
                 ) {
-                    LiquidAuroraBackground(modifier = Modifier.fillMaxSize())
+                    LiquidAuroraBackground(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .haze(state = bgHazeState)
+                    )
 
                     if (isLoadingOps) {
                         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -405,7 +414,7 @@ fun LiquidAppOpsScreen() {
                         ) {
                             items(visibleOps, key = { it.opName }) { op ->
                                 AppOpGlassItemCard(
-                                    hazeState = hazeState,
+                                    hazeState = bgHazeState,
                                     item = op,
                                     onSelectMode = { newMode ->
                                         scope.launch {
@@ -450,7 +459,7 @@ fun LiquidAppOpsScreen() {
                         .padding(top = statusBarPad + 10.dp, start = 16.dp, end = 16.dp)
                 ) {
                     LiquidGlassCard(
-                        hazeState = hazeState,
+                        hazeState = topBarHazeState,
                         shape = RoundedCornerShape(24.dp),
                         cornerRadiusDp = 24.dp,
                         blurRadius = 28.dp,
