@@ -7,17 +7,24 @@ import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -45,6 +52,8 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Security
@@ -53,6 +62,8 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
@@ -77,13 +88,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.smaki.liquidappops.data.BackgroundConfig
+import com.smaki.liquidappops.data.BackgroundPreferences
 import com.smaki.liquidappops.data.RootAppOpsRepository
+import com.smaki.liquidappops.data.WallpaperPreset
 import com.smaki.liquidappops.model.AppInfoItem
 import com.smaki.liquidappops.model.AppOpItem
 import com.smaki.liquidappops.model.OpMode
-import com.smaki.liquidappops.ui.theme.LiquidAuroraBackground
 import com.smaki.liquidappops.ui.theme.LiquidGlassCard
 import com.smaki.liquidappops.ui.theme.LiquidPalette
+import com.smaki.liquidappops.ui.theme.LiquidWallpaperBackground
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.haze
 import kotlinx.coroutines.launch
@@ -116,6 +130,28 @@ fun LiquidAppOpsScreen() {
     val bgHazeState = remember { HazeState() }
     val topBarHazeState = remember { HazeState() }
 
+    var bgConfig by remember { mutableStateOf(BackgroundPreferences.loadConfig(context)) }
+    var showAppearanceSheet by remember { mutableStateOf(false) }
+
+    val imagePickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            scope.launch {
+                val bmp = BackgroundPreferences.importCustomWallpaper(context, uri)
+                if (bmp != null) {
+                    bgConfig = bgConfig.copy(
+                        preset = WallpaperPreset.CUSTOM_IMAGE,
+                        customBitmap = bmp
+                    )
+                    Toast.makeText(context, "已更换自定义相册壁纸", Toast.LENGTH_SHORT).show()
+                } else {
+                    Toast.makeText(context, "图片读取失败，请换一张重试", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+
     var hasRoot by remember { mutableStateOf<Boolean?>(null) }
     var apps by remember { mutableStateOf<List<AppInfoItem>>(emptyList()) }
     var isLoadingApps by remember { mutableStateOf(true) }
@@ -143,440 +179,678 @@ fun LiquidAppOpsScreen() {
         }
     }
 
-    BackHandler(enabled = selectedApp != null) {
-        selectedApp = null
+    BackHandler(enabled = showAppearanceSheet || selectedApp != null) {
+        if (showAppearanceSheet) {
+            showAppearanceSheet = false
+        } else {
+            selectedApp = null
+        }
     }
 
     val statusBarPad = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val navBarPad = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val dynamicBlurDp = bgConfig.blurStrengthDp.dp
 
-    AnimatedContent(
-        targetState = selectedApp,
-        transitionSpec = { fadeIn() togetherWith fadeOut() },
-        label = "screen_switch"
-    ) { currentApp ->
-        if (currentApp == null) {
-            val filteredApps = remember(apps, searchQuery, showSystemApps) {
-                apps.filter { app ->
-                    (showSystemApps || !app.isSystemApp) &&
-                        (searchQuery.isBlank() ||
-                            app.appName.contains(searchQuery, ignoreCase = true) ||
-                            app.packageName.contains(searchQuery, ignoreCase = true))
-                }
-            }
-
-            Box(modifier = Modifier.fillMaxSize()) {
-                // 底层与列表容器：作为顶栏的 Haze 采集源；列表卡片自身仅采样最底层的极光背景，避免自我模糊遮挡文字
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .haze(state = topBarHazeState)
-                ) {
-                    LiquidAuroraBackground(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .haze(state = bgHazeState)
-                    )
-
-                    if (isLoadingApps) {
-                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            CircularProgressIndicator(color = LiquidPalette.CyanGlow)
-                        }
-                    } else {
-                        LazyColumn(
-                            modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(
-                                top = statusBarPad + 188.dp,
-                                bottom = navBarPad + 24.dp,
-                                start = 16.dp,
-                                end = 16.dp
-                            ),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            items(filteredApps, key = { it.packageName }) { app ->
-                                AppItemGlassRow(
-                                    hazeState = bgHazeState,
-                                    app = app,
-                                    onClick = { openAppDetails(app) }
-                                )
-                            }
-                        }
+    Box(modifier = Modifier.fillMaxSize()) {
+        AnimatedContent(
+            targetState = selectedApp,
+            transitionSpec = { fadeIn() togetherWith fadeOut() },
+            label = "screen_switch"
+        ) { currentApp ->
+            if (currentApp == null) {
+                val filteredApps = remember(apps, searchQuery, showSystemApps) {
+                    apps.filter { app ->
+                        (showSystemApps || !app.isSystemApp) &&
+                            (searchQuery.isBlank() ||
+                                app.appName.contains(searchQuery, ignoreCase = true) ||
+                                app.packageName.contains(searchQuery, ignoreCase = true))
                     }
                 }
 
-                // 顶层：悬浮液态玻璃控制舱（实时模糊下方滚动的列表与极光）
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = statusBarPad + 10.dp, start = 16.dp, end = 16.dp)
-                ) {
-                    LiquidGlassCard(
-                        hazeState = topBarHazeState,
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(26.dp),
-                        cornerRadiusDp = 26.dp,
-                        blurRadius = 28.dp,
-                        tintAlpha = 0.14f
+                Box(modifier = Modifier.fillMaxSize()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .haze(state = topBarHazeState)
                     ) {
-                        Column(modifier = Modifier.padding(16.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(40.dp)
-                                        .clip(RoundedCornerShape(13.dp))
-                                        .background(
-                                            Brush.linearGradient(
-                                                listOf(LiquidPalette.CyanGlow, LiquidPalette.VioletGlow)
-                                            )
-                                        ),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Shield,
-                                        contentDescription = null,
-                                        tint = Color.White,
-                                        modifier = Modifier.size(22.dp)
-                                    )
-                                }
-                                Spacer(modifier = Modifier.width(12.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = "Liquid AppOps",
-                                        color = LiquidPalette.TextPrimary,
-                                        fontSize = 19.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        text = "Android 13 · MIUI 14 液态权限中枢",
-                                        color = LiquidPalette.TextSecondary,
-                                        fontSize = 11.5.sp,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                                Spacer(modifier = Modifier.width(8.dp))
+                        LiquidWallpaperBackground(
+                            config = bgConfig,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .haze(state = bgHazeState)
+                        )
 
-                                val rootColor = when (hasRoot) {
-                                    true -> LiquidPalette.EmeraldGlow
-                                    false -> LiquidPalette.RoseGlow
-                                    null -> LiquidPalette.AmberGlow
+                        if (isLoadingApps) {
+                            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                CircularProgressIndicator(color = LiquidPalette.CyanGlow)
+                            }
+                        } else {
+                            LazyColumn(
+                                modifier = Modifier.fillMaxSize(),
+                                contentPadding = PaddingValues(
+                                    top = statusBarPad + 188.dp,
+                                    bottom = navBarPad + 24.dp,
+                                    start = 16.dp,
+                                    end = 16.dp
+                                ),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                items(filteredApps, key = { it.packageName }) { app ->
+                                    AppItemGlassRow(
+                                        hazeState = bgHazeState,
+                                        blurRadiusDp = dynamicBlurDp,
+                                        app = app,
+                                        onClick = { openAppDetails(app) }
+                                    )
                                 }
-                                val rootText = when (hasRoot) {
-                                    true -> "ROOT 就绪"
-                                    false -> "未授权 SU"
-                                    null -> "检测中"
-                                }
+                            }
+                        }
+                    }
+
+                    // 顶层悬浮液态玻璃控制舱
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = statusBarPad + 10.dp, start = 16.dp, end = 16.dp)
+                    ) {
+                        LiquidGlassCard(
+                            hazeState = topBarHazeState,
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(26.dp),
+                            cornerRadiusDp = 26.dp,
+                            blurRadius = (bgConfig.blurStrengthDp + 4f).dp,
+                            tintAlpha = 0.12f
+                        ) {
+                            Column(modifier = Modifier.padding(16.dp)) {
                                 Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier
-                                        .clip(CircleShape)
-                                        .background(rootColor.copy(alpha = 0.18f))
-                                        .border(1.dp, rootColor.copy(alpha = 0.65f), CircleShape)
-                                        .padding(horizontal = 10.dp, vertical = 5.dp)
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Box(
                                         modifier = Modifier
-                                            .size(6.dp)
-                                            .clip(CircleShape)
-                                            .background(rootColor)
-                                    )
-                                    Spacer(modifier = Modifier.width(5.dp))
-                                    Text(
-                                        text = rootText,
-                                        color = rootColor,
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1,
-                                        softWrap = false
-                                    )
-                                }
-                            }
-
-                            Spacer(modifier = Modifier.height(12.dp))
-
-                            // 纯净玻璃胶囊搜索框（无内部灰块）
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(44.dp)
-                                    .clip(RoundedCornerShape(15.dp))
-                                    .background(Color.White.copy(alpha = 0.08f))
-                                    .border(
-                                        1.dp,
-                                        Color.White.copy(alpha = 0.22f),
-                                        RoundedCornerShape(15.dp)
-                                    )
-                                    .padding(horizontal = 12.dp)
-                            ) {
-                                Icon(
-                                    Icons.Rounded.Search,
-                                    contentDescription = null,
-                                    tint = LiquidPalette.CyanGlow,
-                                    modifier = Modifier.size(19.dp)
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                                    if (searchQuery.isEmpty()) {
-                                        Text(
-                                            text = "搜索应用名称或包名...",
-                                            color = LiquidPalette.TextMuted,
-                                            fontSize = 13.5.sp,
-                                            maxLines = 1
+                                            .size(40.dp)
+                                            .clip(RoundedCornerShape(13.dp))
+                                            .background(
+                                                Brush.linearGradient(
+                                                    listOf(LiquidPalette.CyanGlow, LiquidPalette.VioletGlow)
+                                                )
+                                            ),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Shield,
+                                            contentDescription = null,
+                                            tint = Color.White,
+                                            modifier = Modifier.size(22.dp)
                                         )
                                     }
-                                    BasicTextField(
-                                        value = searchQuery,
-                                        onValueChange = { searchQuery = it },
-                                        singleLine = true,
-                                        textStyle = TextStyle(
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "Liquid AppOps",
                                             color = LiquidPalette.TextPrimary,
-                                            fontSize = 13.5.sp
-                                        ),
-                                        cursorBrush = SolidColor(LiquidPalette.CyanGlow),
-                                        modifier = Modifier.fillMaxWidth()
-                                    )
-                                }
-                                if (searchQuery.isNotEmpty()) {
-                                    Icon(
-                                        Icons.Rounded.Close,
-                                        contentDescription = "清空",
-                                        tint = LiquidPalette.TextSecondary,
+                                            fontSize = 18.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = "Android 13 · 液态权限中枢",
+                                            color = LiquidPalette.TextSecondary,
+                                            fontSize = 11.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.width(6.dp))
+
+                                    // 换背景按钮
+                                    Box(
+                                        contentAlignment = Alignment.Center,
                                         modifier = Modifier
-                                            .size(18.dp)
-                                            .clickable { searchQuery = "" }
-                                    )
+                                            .size(32.dp)
+                                            .clip(CircleShape)
+                                            .background(Color.White.copy(alpha = 0.14f))
+                                            .border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape)
+                                            .clickable { showAppearanceSheet = true }
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Palette,
+                                            contentDescription = "更换背景",
+                                            tint = LiquidPalette.CyanGlow,
+                                            modifier = Modifier.size(17.dp)
+                                        )
+                                    }
+
+                                    Spacer(modifier = Modifier.width(6.dp))
+
+                                    val rootColor = when (hasRoot) {
+                                        true -> LiquidPalette.EmeraldGlow
+                                        false -> LiquidPalette.RoseGlow
+                                        null -> LiquidPalette.AmberGlow
+                                    }
+                                    val rootText = when (hasRoot) {
+                                        true -> "ROOT"
+                                        false -> "无 SU"
+                                        null -> "检测"
+                                    }
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier
+                                            .clip(CircleShape)
+                                            .background(rootColor.copy(alpha = 0.18f))
+                                            .border(1.dp, rootColor.copy(alpha = 0.65f), CircleShape)
+                                            .padding(horizontal = 9.dp, vertical = 5.dp)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(6.dp)
+                                                .clip(CircleShape)
+                                                .background(rootColor)
+                                        )
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text(
+                                            text = rootText,
+                                            color = rootColor,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
+                                    }
                                 }
-                            }
 
-                            Spacer(modifier = Modifier.height(10.dp))
+                                Spacer(modifier = Modifier.height(12.dp))
 
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = "已加载 ${filteredApps.size} 个应用",
-                                    color = LiquidPalette.TextSecondary,
-                                    fontSize = 12.sp
-                                )
-                                FilterPill(
-                                    label = if (showSystemApps) "显示系统应用" else "仅第三方应用",
-                                    selected = showSystemApps,
-                                    onClick = { showSystemApps = !showSystemApps }
-                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(44.dp)
+                                        .clip(RoundedCornerShape(15.dp))
+                                        .background(Color.White.copy(alpha = 0.10f))
+                                        .border(
+                                            1.dp,
+                                            Color.White.copy(alpha = 0.25f),
+                                            RoundedCornerShape(15.dp)
+                                        )
+                                        .padding(horizontal = 12.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.Search,
+                                        contentDescription = null,
+                                        tint = LiquidPalette.CyanGlow,
+                                        modifier = Modifier.size(19.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                                        if (searchQuery.isEmpty()) {
+                                            Text(
+                                                text = "搜索应用名称或包名...",
+                                                color = LiquidPalette.TextMuted,
+                                                fontSize = 13.5.sp,
+                                                maxLines = 1
+                                            )
+                                        }
+                                        BasicTextField(
+                                            value = searchQuery,
+                                            onValueChange = { searchQuery = it },
+                                            singleLine = true,
+                                            textStyle = TextStyle(
+                                                color = LiquidPalette.TextPrimary,
+                                                fontSize = 13.5.sp
+                                            ),
+                                            cursorBrush = SolidColor(LiquidPalette.CyanGlow),
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                    }
+                                    if (searchQuery.isNotEmpty()) {
+                                        Icon(
+                                            Icons.Rounded.Close,
+                                            contentDescription = "清空",
+                                            tint = LiquidPalette.TextSecondary,
+                                            modifier = Modifier
+                                                .size(18.dp)
+                                                .clickable { searchQuery = "" }
+                                        )
+                                    }
+                                }
+
+                                Spacer(modifier = Modifier.height(10.dp))
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "已加载 ${filteredApps.size} 个应用",
+                                        color = LiquidPalette.TextSecondary,
+                                        fontSize = 12.sp
+                                    )
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        FilterPill(
+                                            label = "换壁纸",
+                                            selected = bgConfig.preset == WallpaperPreset.CUSTOM_IMAGE,
+                                            onClick = { showAppearanceSheet = true }
+                                        )
+                                        FilterPill(
+                                            label = if (showSystemApps) "含系统应用" else "仅第三方",
+                                            selected = showSystemApps,
+                                            onClick = { showSystemApps = !showSystemApps }
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
                 }
-            }
-        } else {
-            // 详情页
-            val categories = remember(appOpsList) {
-                listOf("全部") + appOpsList.map { it.category }.distinct()
-            }
-            val visibleOps = remember(appOpsList, selectedCategory) {
-                if (selectedCategory == "全部") appOpsList else appOpsList.filter { it.category == selectedCategory }
-            }
+            } else {
+                // 详情页
+                val categories = remember(appOpsList) {
+                    listOf("全部") + appOpsList.map { it.category }.distinct()
+                }
+                val visibleOps = remember(appOpsList, selectedCategory) {
+                    if (selectedCategory == "全部") appOpsList else appOpsList.filter { it.category == selectedCategory }
+                }
 
-            Box(modifier = Modifier.fillMaxSize()) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .haze(state = topBarHazeState)
-                ) {
-                    LiquidAuroraBackground(
+                Box(modifier = Modifier.fillMaxSize()) {
+                    Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .haze(state = bgHazeState)
-                    )
+                            .haze(state = topBarHazeState)
+                    ) {
+                        LiquidWallpaperBackground(
+                            config = bgConfig,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .haze(state = bgHazeState)
+                        )
 
-                    if (isLoadingOps) {
-                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            CircularProgressIndicator(color = LiquidPalette.CyanGlow)
-                        }
-                    } else {
-                        LazyColumn(
-                            modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(
-                                top = statusBarPad + 204.dp,
-                                bottom = navBarPad + 28.dp,
-                                start = 16.dp,
-                                end = 16.dp
-                            ),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            items(visibleOps, key = { it.opName }) { op ->
-                                AppOpGlassItemCard(
-                                    hazeState = bgHazeState,
-                                    item = op,
-                                    onSelectMode = { newMode ->
-                                        scope.launch {
-                                            val ok = RootAppOpsRepository.setAppOpMode(currentApp.packageName, op.opName, newMode)
-                                            if (ok) {
-                                                appOpsList = appOpsList.map {
-                                                    if (it.opName == op.opName) it.copy(mode = newMode) else it
+                        if (isLoadingOps) {
+                            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                CircularProgressIndicator(color = LiquidPalette.CyanGlow)
+                            }
+                        } else {
+                            LazyColumn(
+                                modifier = Modifier.fillMaxSize(),
+                                contentPadding = PaddingValues(
+                                    top = statusBarPad + 204.dp,
+                                    bottom = navBarPad + 28.dp,
+                                    start = 16.dp,
+                                    end = 16.dp
+                                ),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                items(visibleOps, key = { it.opName }) { op ->
+                                    AppOpGlassItemCard(
+                                        hazeState = bgHazeState,
+                                        blurRadiusDp = dynamicBlurDp,
+                                        item = op,
+                                        onSelectMode = { newMode ->
+                                            scope.launch {
+                                                val ok = RootAppOpsRepository.setAppOpMode(currentApp.packageName, op.opName, newMode)
+                                                if (ok) {
+                                                    appOpsList = appOpsList.map {
+                                                        if (it.opName == op.opName) it.copy(mode = newMode) else it
+                                                    }
+                                                    if (op.opName == "MANAGE_EXTERNAL_STORAGE" && newMode == OpMode.ALLOW) {
+                                                        Toast.makeText(
+                                                            context,
+                                                            "已同步放行全部存储与传统读写隔离策略",
+                                                            Toast.LENGTH_SHORT
+                                                        ).show()
+                                                    }
+                                                } else {
+                                                    Toast.makeText(context, "执行失败，请检查 Root 权限", Toast.LENGTH_SHORT).show()
                                                 }
-                                                if (op.opName == "MANAGE_EXTERNAL_STORAGE" && newMode == OpMode.ALLOW) {
-                                                    Toast.makeText(
-                                                        context,
-                                                        "已同步放行全部存储与传统读写隔离策略",
-                                                        Toast.LENGTH_SHORT
-                                                    ).show()
-                                                }
-                                            } else {
-                                                Toast.makeText(context, "执行失败，请检查 Root 权限", Toast.LENGTH_SHORT).show()
+                                            }
+                                        },
+                                        onOpenSystemManageFiles = {
+                                            try {
+                                                val intent = Intent(
+                                                    Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                                                    Uri.parse("package:${currentApp.packageName}")
+                                                )
+                                                context.startActivity(intent)
+                                            } catch (_: Exception) {
+                                                Toast.makeText(context, "无法直接跳转系统设置页", Toast.LENGTH_SHORT).show()
                                             }
                                         }
-                                    },
-                                    onOpenSystemManageFiles = {
-                                        try {
-                                            val intent = Intent(
-                                                Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
-                                                Uri.parse("package:${currentApp.packageName}")
-                                            )
-                                            context.startActivity(intent)
-                                        } catch (_: Exception) {
-                                            Toast.makeText(context, "无法直接跳转系统设置页", Toast.LENGTH_SHORT).show()
-                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // 详情页悬浮玻璃顶栏
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = statusBarPad + 10.dp, start = 16.dp, end = 16.dp)
+                    ) {
+                        LiquidGlassCard(
+                            hazeState = topBarHazeState,
+                            shape = RoundedCornerShape(24.dp),
+                            cornerRadiusDp = 24.dp,
+                            blurRadius = (bgConfig.blurStrengthDp + 4f).dp,
+                            tintAlpha = 0.13f,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.padding(14.dp)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    IconButton(
+                                        onClick = { selectedApp = null },
+                                        modifier = Modifier
+                                            .size(36.dp)
+                                            .clip(CircleShape)
+                                            .background(Color.White.copy(alpha = 0.14f))
+                                    ) {
+                                        Icon(
+                                            Icons.AutoMirrored.Rounded.ArrowBack,
+                                            contentDescription = "返回",
+                                            tint = LiquidPalette.TextPrimary
+                                        )
                                     }
-                                )
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    AppIconBadge(app = currentApp, sizeDp = 38)
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = currentApp.appName,
+                                            color = LiquidPalette.TextPrimary,
+                                            fontSize = 16.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = "${currentApp.packageName} · UID ${currentApp.uid}",
+                                            color = LiquidPalette.TextMuted,
+                                            fontSize = 11.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = { showAppearanceSheet = true },
+                                        modifier = Modifier
+                                            .size(36.dp)
+                                            .clip(CircleShape)
+                                            .background(Color.White.copy(alpha = 0.14f))
+                                    ) {
+                                        Icon(Icons.Rounded.Palette, contentDescription = "换背景", tint = LiquidPalette.CyanGlow)
+                                    }
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    IconButton(
+                                        onClick = { openAppDetails(currentApp) },
+                                        modifier = Modifier
+                                            .size(36.dp)
+                                            .clip(CircleShape)
+                                            .background(Color.White.copy(alpha = 0.14f))
+                                    ) {
+                                        Icon(Icons.Rounded.Refresh, contentDescription = "刷新", tint = LiquidPalette.CyanGlow)
+                                    }
+                                }
+
+                                Spacer(modifier = Modifier.height(10.dp))
+
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(13.dp))
+                                        .background(
+                                            Brush.horizontalGradient(
+                                                listOf(
+                                                    LiquidPalette.CyanGlow.copy(alpha = 0.25f),
+                                                    LiquidPalette.VioletGlow.copy(alpha = 0.25f)
+                                                )
+                                            )
+                                        )
+                                        .border(1.dp, Color.White.copy(alpha = 0.32f), RoundedCornerShape(13.dp))
+                                        .clickable {
+                                            scope.launch {
+                                                val count = RootAppOpsRepository.applyPrivacyHardeningPreset(currentApp.packageName)
+                                                Toast.makeText(context, "已忽略 $count 项高敏后台与剪贴板权限", Toast.LENGTH_SHORT).show()
+                                                appOpsList = RootAppOpsRepository.getAppOpsForPackage(currentApp.packageName)
+                                            }
+                                        }
+                                        .padding(vertical = 9.dp, horizontal = 12.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.Security,
+                                        contentDescription = null,
+                                        tint = LiquidPalette.CyanGlow,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = "一键防毒瘤预设（忽略剪贴板 / 后台驻留 / 唤醒锁）",
+                                        color = LiquidPalette.TextPrimary,
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+
+                                Spacer(modifier = Modifier.height(10.dp))
+
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                                ) {
+                                    categories.forEach { cat ->
+                                        FilterPill(
+                                            label = cat,
+                                            selected = selectedCategory == cat,
+                                            onClick = { selectedCategory = cat }
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
                 }
+            }
+        }
 
-                // 详情页悬浮玻璃顶栏
-                Box(
+        // 液态玻璃外观与壁纸自定义弹窗
+        AnimatedVisibility(
+            visible = showAppearanceSheet,
+            enter = fadeIn() + scaleIn(initialScale = 0.94f),
+            exit = fadeOut() + scaleOut(targetScale = 0.94f)
+        ) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.55f))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null
+                    ) { showAppearanceSheet = false }
+                    .padding(horizontal = 20.dp)
+            ) {
+                LiquidGlassCard(
+                    hazeState = topBarHazeState,
+                    shape = RoundedCornerShape(28.dp),
+                    cornerRadiusDp = 28.dp,
+                    blurRadius = 32.dp,
+                    tintAlpha = 0.16f,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = statusBarPad + 10.dp, start = 16.dp, end = 16.dp)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null
+                        ) {}
                 ) {
-                    LiquidGlassCard(
-                        hazeState = topBarHazeState,
-                        shape = RoundedCornerShape(24.dp),
-                        cornerRadiusDp = 24.dp,
-                        blurRadius = 28.dp,
-                        tintAlpha = 0.15f,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(modifier = Modifier.padding(14.dp)) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                IconButton(
-                                    onClick = { selectedApp = null },
-                                    modifier = Modifier
-                                        .size(36.dp)
-                                        .clip(CircleShape)
-                                        .background(Color.White.copy(alpha = 0.12f))
-                                ) {
-                                    Icon(
-                                        Icons.AutoMirrored.Rounded.ArrowBack,
-                                        contentDescription = "返回",
-                                        tint = LiquidPalette.TextPrimary
-                                    )
-                                }
-                                Spacer(modifier = Modifier.width(10.dp))
-                                AppIconBadge(app = currentApp, sizeDp = 38)
-                                Spacer(modifier = Modifier.width(10.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = currentApp.appName,
-                                        color = LiquidPalette.TextPrimary,
-                                        fontSize = 16.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        text = "${currentApp.packageName} · UID ${currentApp.uid}",
-                                        color = LiquidPalette.TextMuted,
-                                        fontSize = 11.sp,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                                IconButton(
-                                    onClick = { openAppDetails(currentApp) },
-                                    modifier = Modifier
-                                        .size(36.dp)
-                                        .clip(CircleShape)
-                                        .background(Color.White.copy(alpha = 0.12f))
-                                ) {
-                                    Icon(Icons.Rounded.Refresh, contentDescription = "刷新", tint = LiquidPalette.CyanGlow)
-                                }
-                            }
-
-                            Spacer(modifier = Modifier.height(10.dp))
-
-                            // 一键防毒瘤预设条
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.Center,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(13.dp))
-                                    .background(
-                                        Brush.horizontalGradient(
-                                            listOf(
-                                                LiquidPalette.CyanGlow.copy(alpha = 0.25f),
-                                                LiquidPalette.VioletGlow.copy(alpha = 0.25f)
-                                            )
-                                        )
-                                    )
-                                    .border(1.dp, Color.White.copy(alpha = 0.32f), RoundedCornerShape(13.dp))
-                                    .clickable {
-                                        scope.launch {
-                                            val count = RootAppOpsRepository.applyPrivacyHardeningPreset(currentApp.packageName)
-                                            Toast.makeText(context, "已忽略 $count 项高敏后台与剪贴板权限", Toast.LENGTH_SHORT).show()
-                                            appOpsList = RootAppOpsRepository.getAppOpsForPackage(currentApp.packageName)
-                                        }
-                                    }
-                                    .padding(vertical = 9.dp, horizontal = 12.dp)
-                            ) {
+                    Column(modifier = Modifier.padding(20.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
                                 Icon(
-                                    Icons.Rounded.Security,
+                                    imageVector = Icons.Rounded.Palette,
                                     contentDescription = null,
                                     tint = LiquidPalette.CyanGlow,
-                                    modifier = Modifier.size(16.dp)
+                                    modifier = Modifier.size(22.dp)
                                 )
-                                Spacer(modifier = Modifier.width(6.dp))
+                                Spacer(modifier = Modifier.width(8.dp))
                                 Text(
-                                    text = "一键防毒瘤预设（忽略剪贴板 / 后台驻留 / 唤醒锁）",
+                                    text = "液态玻璃与背景自定义",
                                     color = LiquidPalette.TextPrimary,
-                                    fontSize = 11.5.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    fontSize = 17.sp,
+                                    fontWeight = FontWeight.Bold
                                 )
                             }
-
-                            Spacer(modifier = Modifier.height(10.dp))
-
-                            // 分类筛选胶囊栏
-                            Row(
+                            IconButton(
+                                onClick = { showAppearanceSheet = false },
                                 modifier = Modifier
-                                    .fillMaxWidth()
-                                    .horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(7.dp)
+                                    .size(32.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.White.copy(alpha = 0.14f))
                             ) {
-                                categories.forEach { cat ->
-                                    FilterPill(
-                                        label = cat,
-                                        selected = selectedCategory == cat,
-                                        onClick = { selectedCategory = cat }
-                                    )
-                                }
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = "关闭",
+                                    tint = LiquidPalette.TextPrimary,
+                                    modifier = Modifier.size(18.dp)
+                                )
                             }
                         }
+
+                        Spacer(modifier = Modifier.height(14.dp))
+
+                        // 从系统相册选择图片按钮
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(
+                                    Brush.horizontalGradient(
+                                        listOf(
+                                            LiquidPalette.CyanGlow.copy(alpha = 0.35f),
+                                            LiquidPalette.VioletGlow.copy(alpha = 0.35f)
+                                        )
+                                    )
+                                )
+                                .border(1.dp, Color.White.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
+                                .clickable {
+                                    imagePickerLauncher.launch(
+                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                    )
+                                }
+                                .padding(vertical = 12.dp, horizontal = 16.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Image,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "从相册选择自定义壁纸图片",
+                                color = Color.White,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(14.dp))
+
+                        Text(
+                            text = "快速切换内置主题壁纸",
+                            color = LiquidPalette.TextSecondary,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            val presets = buildList {
+                                add(WallpaperPreset.AURORA_CYAN)
+                                add(WallpaperPreset.SAKURA_NEON)
+                                add(WallpaperPreset.SUNSET_AMBER)
+                                add(WallpaperPreset.CYBER_MINT)
+                                if (bgConfig.customBitmap != null) {
+                                    add(WallpaperPreset.CUSTOM_IMAGE)
+                                }
+                            }
+                            presets.forEach { preset ->
+                                FilterPill(
+                                    label = preset.label,
+                                    selected = bgConfig.preset == preset,
+                                    onClick = {
+                                        BackgroundPreferences.savePreset(context, preset)
+                                        bgConfig = bgConfig.copy(preset = preset)
+                                    }
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(16.dp))
+
+                        // 背景暗度调节
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text("背景遮罩压暗 (防浅色壁纸刺眼)", color = LiquidPalette.TextSecondary, fontSize = 12.sp)
+                            Text("${(bgConfig.dimAlpha * 100).toInt()}%", color = LiquidPalette.CyanGlow, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        }
+                        Slider(
+                            value = bgConfig.dimAlpha,
+                            onValueChange = {
+                                bgConfig = bgConfig.copy(dimAlpha = it)
+                                BackgroundPreferences.saveDimAlpha(context, it)
+                            },
+                            valueRange = 0f..0.70f,
+                            colors = SliderDefaults.colors(
+                                thumbColor = LiquidPalette.CyanGlow,
+                                activeTrackColor = LiquidPalette.CyanGlow,
+                                inactiveTrackColor = Color.White.copy(alpha = 0.2f)
+                            )
+                        )
+
+                        // 毛玻璃模糊度调节
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text("液化玻璃模糊半径", color = LiquidPalette.TextSecondary, fontSize = 12.sp)
+                            Text("${bgConfig.blurStrengthDp.toInt()} dp", color = LiquidPalette.CyanGlow, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        }
+                        Slider(
+                            value = bgConfig.blurStrengthDp,
+                            onValueChange = {
+                                bgConfig = bgConfig.copy(blurStrengthDp = it)
+                                BackgroundPreferences.saveBlurStrength(context, it)
+                            },
+                            valueRange = 8f..38f,
+                            colors = SliderDefaults.colors(
+                                thumbColor = LiquidPalette.VioletGlow,
+                                activeTrackColor = LiquidPalette.VioletGlow,
+                                inactiveTrackColor = Color.White.copy(alpha = 0.2f)
+                            )
+                        )
                     }
                 }
             }
@@ -626,6 +900,7 @@ private fun AppIconBadge(app: AppInfoItem, sizeDp: Int = 44) {
 @Composable
 private fun AppItemGlassRow(
     hazeState: HazeState,
+    blurRadiusDp: androidx.compose.ui.unit.Dp,
     app: AppInfoItem,
     onClick: () -> Unit
 ) {
@@ -633,7 +908,7 @@ private fun AppItemGlassRow(
         hazeState = hazeState,
         shape = RoundedCornerShape(20.dp),
         cornerRadiusDp = 20.dp,
-        blurRadius = 20.dp,
+        blurRadius = blurRadiusDp,
         tintAlpha = 0.08f,
         modifier = Modifier
             .fillMaxWidth()
@@ -690,8 +965,8 @@ private fun AppItemGlassRow(
 
 @Composable
 private fun FilterPill(label: String, selected: Boolean, onClick: () -> Unit) {
-    val bgColor = if (selected) LiquidPalette.CyanGlow.copy(alpha = 0.25f) else Color.White.copy(alpha = 0.08f)
-    val borderColor = if (selected) LiquidPalette.CyanGlow.copy(alpha = 0.85f) else Color.White.copy(alpha = 0.18f)
+    val bgColor = if (selected) LiquidPalette.CyanGlow.copy(alpha = 0.28f) else Color.White.copy(alpha = 0.10f)
+    val borderColor = if (selected) LiquidPalette.CyanGlow.copy(alpha = 0.85f) else Color.White.copy(alpha = 0.22f)
     val textColor = if (selected) LiquidPalette.TextPrimary else LiquidPalette.TextSecondary
 
     Box(
@@ -716,6 +991,7 @@ private fun FilterPill(label: String, selected: Boolean, onClick: () -> Unit) {
 @Composable
 private fun AppOpGlassItemCard(
     hazeState: HazeState,
+    blurRadiusDp: androidx.compose.ui.unit.Dp,
     item: AppOpItem,
     onSelectMode: (OpMode) -> Unit,
     onOpenSystemManageFiles: () -> Unit
@@ -733,7 +1009,7 @@ private fun AppOpGlassItemCard(
         hazeState = hazeState,
         shape = RoundedCornerShape(20.dp),
         cornerRadiusDp = 20.dp,
-        blurRadius = 20.dp,
+        blurRadius = blurRadiusDp,
         tintAlpha = 0.09f,
         accentGlow = accentColor,
         modifier = Modifier.fillMaxWidth()
@@ -766,7 +1042,7 @@ private fun AppOpGlassItemCard(
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))
-                        .background(Color.White.copy(alpha = 0.10f))
+                        .background(Color.White.copy(alpha = 0.12f))
                         .padding(horizontal = 8.dp, vertical = 3.dp)
                 ) {
                     Text(
@@ -790,15 +1066,14 @@ private fun AppOpGlassItemCard(
                 )
             }
 
-            // 针对“所有文件管理权限”提供一键跳转系统原生设置页辅助校验
             if (item.opName == "MANAGE_EXTERNAL_STORAGE") {
                 Spacer(modifier = Modifier.height(8.dp))
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
                         .clip(RoundedCornerShape(10.dp))
-                        .background(LiquidPalette.CyanGlow.copy(alpha = 0.14f))
-                        .border(1.dp, LiquidPalette.CyanGlow.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+                        .background(LiquidPalette.CyanGlow.copy(alpha = 0.16f))
+                        .border(1.dp, LiquidPalette.CyanGlow.copy(alpha = 0.50f), RoundedCornerShape(10.dp))
                         .clickable(onClick = onOpenSystemManageFiles)
                         .padding(horizontal = 10.dp, vertical = 5.dp)
                 ) {
@@ -837,10 +1112,10 @@ private fun AppOpGlassItemCard(
                         modifier = Modifier
                             .weight(1f)
                             .clip(RoundedCornerShape(11.dp))
-                            .background(if (isSelected) activeColor.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.06f))
+                            .background(if (isSelected) activeColor.copy(alpha = 0.25f) else Color.White.copy(alpha = 0.08f))
                             .border(
                                 width = 1.dp,
-                                color = if (isSelected) activeColor else Color.White.copy(alpha = 0.14f),
+                                color = if (isSelected) activeColor else Color.White.copy(alpha = 0.18f),
                                 shape = RoundedCornerShape(11.dp)
                             )
                             .clickable { onSelectMode(mode) }
