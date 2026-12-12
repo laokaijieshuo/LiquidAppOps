@@ -156,10 +156,10 @@ object RootAppOpsRepository {
         "INTERACT_ACROSS_PROFILES" to ("跨工作资料/分身应用交互" to "系统与安全"),
 
         // MIUI / 澎湃OS 专属操作
+        "MIUI_SERVICE_COMPONENT" to ("关联启动 / 链式唤醒" to "MIUI 专属"),
         "MIUI_AUTO_START" to ("MIUI 允许自启动" to "MIUI 专属"),
         "MIUI_BACKGROUND_START_ACTIVITY" to ("MIUI 后台弹出界面" to "MIUI 专属"),
         "MIUI_SHOW_WHEN_LOCKED" to ("MIUI 锁屏显示界面" to "MIUI 专属"),
-        "MIUI_SERVICE_COMPONENT" to ("MIUI 链式唤醒/关联启动" to "MIUI 专属"),
         "MIUI_READ_NOTIFICATION" to ("MIUI 读取通知" to "MIUI 专属"),
         "MIUI_VIRTUAL_READ_CONTACTS" to ("MIUI 空白通行证 - 通讯录" to "MIUI 专属"),
         "MIUI_VIRTUAL_READ_CALL_LOG" to ("MIUI 空白通行证 - 通话记录" to "MIUI 专属"),
@@ -303,8 +303,12 @@ object RootAppOpsRepository {
             )
         }
 
-        // 确保高频核心操作始终置顶可见，即使尚未产生调用记录
+        // 确保高频核心操作与 MIUI 关联启动/自启动始终置顶可见，即使尚未产生调用记录
         val essentialOps = listOf(
+            "MIUI_SERVICE_COMPONENT",
+            "MIUI_AUTO_START",
+            "MIUI_BACKGROUND_START_ACTIVITY",
+            "MIUI_SHOW_WHEN_LOCKED",
             "MANAGE_EXTERNAL_STORAGE",
             "READ_EXTERNAL_STORAGE",
             "WRITE_EXTERNAL_STORAGE",
@@ -346,7 +350,14 @@ object RootAppOpsRepository {
         if (opName == "MANAGE_EXTERNAL_STORAGE") {
             return setManageAllFilesAccess(packageName, mode)
         }
-        val res = execRoot("cmd appops set $packageName $opName ${mode.cliValue}")
+        val cmds = mutableListOf("cmd appops set $packageName $opName ${mode.cliValue}")
+        // MIUI 关联启动 / 自启动同步兼容数字操作码 (10008=自启动, 10023=关联启动/服务组件)
+        if (opName == "MIUI_AUTO_START") {
+            cmds.add("cmd appops set $packageName 10008 ${mode.cliValue} 2>/dev/null || true")
+        } else if (opName == "MIUI_SERVICE_COMPONENT") {
+            cmds.add("cmd appops set $packageName 10023 ${mode.cliValue} 2>/dev/null || true")
+        }
+        val res = execRoot(cmds.joinToString(" && "))
         if (mode == OpMode.ALLOW) {
             when (opName) {
                 "READ_EXTERNAL_STORAGE" -> execRoot("pm grant $packageName android.permission.READ_EXTERNAL_STORAGE")
@@ -405,6 +416,10 @@ object RootAppOpsRepository {
             if (setAppOpMode(packageName, op, mode)) successCount++
         }
         return successCount
+    }
+
+    fun translateOpPublic(opName: String): Pair<String, String> {
+        return opDict[opName] ?: (smartTranslateOp(opName) to guessCategory(opName))
     }
 
     private fun smartTranslateOp(opName: String): String {
