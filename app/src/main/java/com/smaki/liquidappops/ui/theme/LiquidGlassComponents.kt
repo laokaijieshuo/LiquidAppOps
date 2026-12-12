@@ -194,35 +194,20 @@ fun LiquidGlassCard(
             .hazeChild(
                 state = hazeState,
                 style = HazeStyle(
-                    tint = Color(0xFF0B1120).copy(alpha = 0.24f),
+                    tint = Color.White.copy(alpha = 0.05f),
                     blurRadius = blurRadius,
-                    noiseFactor = 0.02f
+                    noiseFactor = 0.015f
                 )
             )
             .background(
                 brush = Brush.verticalGradient(
                     colors = listOf(
-                        Color.White.copy(alpha = tintAlpha + 0.10f),
-                        Color.White.copy(alpha = tintAlpha * 0.35f),
-                        accentGlow.copy(alpha = 0.05f)
+                        Color.White.copy(alpha = tintAlpha + 0.14f),
+                        Color.White.copy(alpha = tintAlpha * 0.45f),
+                        accentGlow.copy(alpha = 0.08f)
                     )
                 )
             )
-            .drawBehind {
-                val r = cornerRadiusDp.toPx()
-                drawRoundRect(
-                    brush = Brush.verticalGradient(
-                        colors = listOf(
-                            Color.White.copy(alpha = 0.32f),
-                            Color.Transparent
-                        ),
-                        startY = 0f,
-                        endY = size.height * 0.38f
-                    ),
-                    cornerRadius = CornerRadius(r, r),
-                    style = Stroke(width = 1.5.dp.toPx())
-                )
-            }
             .border(
                 width = 1.dp,
                 brush = Brush.linearGradient(

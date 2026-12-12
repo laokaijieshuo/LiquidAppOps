@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -46,6 +47,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -95,6 +97,28 @@ fun BehaviorMonitorScrollContent(
     val events by BehaviorMonitorRepository.eventsFlow.collectAsState()
     val sockets by BehaviorMonitorRepository.networkFlow.collectAsState()
     val isScanning by BehaviorMonitorRepository.isScanningFlow.collectAsState()
+    val lastScanTs by BehaviorMonitorRepository.lastScanTimeFlow.collectAsState()
+
+    val timelineListState = rememberLazyListState()
+    val rankListState = rememberLazyListState()
+    val socketListState = rememberLazyListState()
+
+    // 每次探针扫描完成后自动将当前列表平滑滚动置顶
+    LaunchedEffect(lastScanTs) {
+        if (lastScanTs > 0L) {
+            when (subTab) {
+                0 -> if (timelineListState.firstVisibleItemIndex > 0 || timelineListState.firstVisibleItemScrollOffset > 0) {
+                    timelineListState.animateScrollToItem(0)
+                }
+                1 -> if (rankListState.firstVisibleItemIndex > 0 || rankListState.firstVisibleItemScrollOffset > 0) {
+                    rankListState.animateScrollToItem(0)
+                }
+                2 -> if (socketListState.firstVisibleItemIndex > 0 || socketListState.firstVisibleItemScrollOffset > 0) {
+                    socketListState.animateScrollToItem(0)
+                }
+            }
+        }
+    }
 
     val filteredEvents = remember(events, onlyBackground, onlyRejected) {
         events.filter { ev ->
@@ -127,6 +151,7 @@ fun BehaviorMonitorScrollContent(
                 )
             } else {
                 LazyColumn(
+                    state = timelineListState,
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(
                         top = topOffset,
@@ -157,6 +182,7 @@ fun BehaviorMonitorScrollContent(
                 )
             } else {
                 LazyColumn(
+                    state = rankListState,
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(
                         top = topOffset,
@@ -192,6 +218,7 @@ fun BehaviorMonitorScrollContent(
                 )
             } else {
                 LazyColumn(
+                    state = socketListState,
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(
                         top = topOffset,
