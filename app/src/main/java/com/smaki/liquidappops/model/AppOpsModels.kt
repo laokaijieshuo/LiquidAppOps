@@ -1,9 +1,11 @@
 package com.smaki.liquidappops.model
 
+import android.graphics.Bitmap
+
 enum class OpMode(val cliValue: String, val label: String) {
     ALLOW("allow", "允许"),
     FOREGROUND("foreground", "仅前台"),
-    IGNORE("ignore", "忽略 (空数据)"),
+    IGNORE("ignore", "忽略"),
     DENY("deny", "拒绝"),
     DEFAULT("default", "默认");
 
@@ -34,5 +36,6 @@ data class AppInfoItem(
     val packageName: String,
     val appName: String,
     val isSystemApp: Boolean,
-    val uid: Int
+    val uid: Int,
+    val iconBitmap: Bitmap? = null
 )
