@@ -17,6 +17,8 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
@@ -312,36 +314,26 @@ LiquidNotice.error("图片读取失败，换一张试试")
     val dynamicBlurDp = bgConfig.blurStrengthDp.dp
 
     Box(modifier = Modifier.fillMaxSize()) {
-        // 壁纸只在这里画一次，并且提到页面切换动画之外。
-        // 之前两个页面各自带一份壁纸，交叉淡入淡出时两边都不满不透明，
-        // 底下的深色 Surface 就露出来了 —— 那就是"进/出应用时黑一下"，
-        // 模糊层采到半透明画面则表现为"背后有灰块闪过"。
-        LiquidWallpaperBackground(
-            config = bgConfig,
-            modifier = Modifier
-                .fillMaxSize()
-                .haze(state = bgHazeState)
-        )
-
         AnimatedContent(
             targetState = selectedApp,
             transitionSpec = {
-                val enteringDetail = targetState != null
-                if (enteringDetail) {
+                if (targetState != null) {
+                    // 进详情：旧页面**保持不透明**直到被移除，新页面在上层淡入。
+                    // 之前两边同时淡出/淡入，交叉点上两个页面都不满不透明，
+                    // 底下深色 Surface 就会露出来（黑闪），模糊层也采到半透明（灰块）。
                     (slideInHorizontally(
                         animationSpec = spring(
                             dampingRatio = 0.84f,
                             stiffness = Spring.StiffnessMediumLow
                         ),
                         initialOffsetX = { it / 12 }
-                    ) + fadeIn(tween(220))) togetherWith
-                        fadeOut(tween(160))
+                    ) + fadeIn(tween(220))) togetherWith ExitTransition.None
                 } else {
-                    fadeIn(tween(220)) togetherWith
-                        (slideOutHorizontally(
+                    // 返回：列表直接出现（不淡入），详情从上层滑出，全程没有半透明叠加
+                    EnterTransition.None togetherWith (slideOutHorizontally(
                             animationSpec = tween(210, easing = FastOutSlowInEasing),
                             targetOffsetX = { it / 12 }
-                        ) + fadeOut(tween(160)))
+                        ) + fadeOut(tween(210)))
                 }
             },
             label = "screen_switch"
@@ -354,12 +346,12 @@ LiquidNotice.error("图片读取失败，换一张试试")
                             .fillMaxSize()
                             .haze(state = topBarHazeState)
                     ) {
-                        // 顶栏/底栏要"把下面的内容糊掉"，采样源必须同时包含壁纸和列表内容。
-                        // 这里再画一份壁纸只作为采样背景（不带自己的 haze），
-                        // 和外面那份完全一致，所以切页淡入淡出时看不出差别。
+                        // 每个页面自带一份壁纸：既是卡片的模糊源，也让顶栏/底栏能连壁纸一起采样。
                         LiquidWallpaperBackground(
                             config = bgConfig,
-                            modifier = Modifier.fillMaxSize()
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .haze(state = bgHazeState)
                         )
 
                         if (mainTab == 0) {
@@ -745,7 +737,9 @@ LiquidNotice.error("未获取到 Root，请在 KernelSU / Magisk 里授予本应
                     ) {
                         LiquidWallpaperBackground(
                             config = bgConfig,
-                            modifier = Modifier.fillMaxSize()
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .haze(state = bgHazeState)
                         )
 
                         if (isLoadingOps) {
