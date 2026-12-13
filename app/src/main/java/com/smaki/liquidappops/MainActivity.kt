@@ -1002,7 +1002,7 @@ LiquidNotice.success("已忽略 $count 项高敏后台与剪贴板权限")
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text(
-                                        text = "一键防毒瘤预设（忽略剪贴板 / 后台驻留 / 唤醒锁）",
+                                        text = "一键防毒瘤（剪贴板 / 后台 / 唤醒锁 / 设备指纹 / 账户）",
                                         color = LiquidPalette.TextPrimary,
                                         fontSize = 11.5.sp,
                                         fontWeight = FontWeight.SemiBold,

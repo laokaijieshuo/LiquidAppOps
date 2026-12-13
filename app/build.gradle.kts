@@ -12,8 +12,8 @@ android {
         applicationId = "com.smaki.liquidappops"
         minSdk = 31
         targetSdk = 34
-        versionCode = 36
-        versionName = "1.7.1-LiquidGlass"
+        versionCode = 37
+        versionName = "1.8.0-LiquidGlass"
     }
 
     buildTypes {
@@ -21,7 +21,9 @@ android {
             isMinifyEnabled = false
         }
         release {
-            isMinifyEnabled = false
+            // 开启 R8：压缩 + 混淆 + 摇树，包体大幅减小，运行也更快
+            isMinifyEnabled = true
+            isShrinkResources = true
             // 侧载自用：直接用调试密钥签名，保证能覆盖安装并保持升级连续性
             signingConfig = signingConfigs.getByName("debug")
             proguardFiles(

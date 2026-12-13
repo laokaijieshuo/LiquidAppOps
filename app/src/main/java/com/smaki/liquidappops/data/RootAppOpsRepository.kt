@@ -614,16 +614,26 @@ object RootAppOpsRepository {
         setManageAllFilesAccessDetailed(packageName, mode).ok
 
     suspend fun applyPrivacyHardeningPreset(packageName: String): Int {
+        // 只挑「拿掉了基本不影响正常使用、但很能说明这应用想干嘛」的那些：
+        // 剪贴板偷看、后台常驻、唤醒锁、设备指纹、账户/号码、使用统计、
+        // 通知读取、活动识别、后台定位。相机/麦克风/相册这些不碰，避免直接弄坏功能。
         val targets = listOf(
-            "READ_CLIPBOARD" to OpMode.IGNORE,
-            "RUN_ANY_IN_BACKGROUND" to OpMode.IGNORE,
-            "WAKE_LOCK" to OpMode.IGNORE,
-            "READ_DEVICE_IDENTIFIERS" to OpMode.IGNORE,
-            "GET_USAGE_STATS" to OpMode.IGNORE
+            "READ_CLIPBOARD",
+            "RUN_ANY_IN_BACKGROUND",
+            "RUN_IN_BACKGROUND",
+            "WAKE_LOCK",
+            "READ_DEVICE_IDENTIFIERS",
+            "READ_PHONE_NUMBERS",
+            "GET_ACCOUNTS",
+            "GET_USAGE_STATS",
+            "ACCESS_NOTIFICATIONS",
+            "ACTIVITY_RECOGNITION",
+            "MONITOR_LOCATION"
         )
         var successCount = 0
-        for ((op, mode) in targets) {
-            if (setAppOpMode(packageName, op, mode)) successCount++
+        for (op in targets) {
+            // 用带校验的写入：系统没注册的 op 会被跳过，不会算进"已忽略"的数量
+            if (setAppOpModeDetailed(packageName, op, OpMode.IGNORE).ok) successCount++
         }
         return successCount
     }
