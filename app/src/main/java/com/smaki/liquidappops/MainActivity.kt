@@ -828,6 +828,21 @@ LiquidNotice.error("未获取到 Root，请在 KernelSU / Magisk 里授予本应
                                 ),
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
+                                // 系统管的权限收成一个大按钮，放在最前面（只在「全部」里出现）
+                                if (systemManagedOps.isNotEmpty() && selectedCategory == "全部") {
+                                    item(key = "system_managed_entry") {
+                                        SystemManagedEntryRow(
+                                            hazeState = bgHazeState,
+                                            count = systemManagedOps.size,
+                                            motionEnabled = bgConfig.motionEnabled && revealWindow,
+                                            onClick = {
+                                                if (!openAppSystemSettings(context, detailApp.packageName)) {
+                                                    LiquidNotice.error("这台设备没有可打开的应用详情页")
+                                                }
+                                            }
+                                        )
+                                    }
+                                }
                                 itemsIndexed(
                                     items = visibleOps,
                                     key = { _, op -> op.opName }
@@ -878,22 +893,6 @@ if (result.ok) LiquidNotice.success(toast) else LiquidNotice.error(toast)
                                             }
                                         }
                                     )
-                                }
-                                // 系统管的权限收成一个大按钮，放在列表最后；
-                                // 只在「全部」里出现，切到具体分类时不打扰
-                                if (systemManagedOps.isNotEmpty() && selectedCategory == "全部") {
-                                    item(key = "system_managed_entry") {
-                                        SystemManagedEntryRow(
-                                            hazeState = bgHazeState,
-                                            count = systemManagedOps.size,
-                                            motionEnabled = bgConfig.motionEnabled && revealWindow,
-                                            onClick = {
-                                                if (!openAppSystemSettings(context, detailApp.packageName)) {
-                                                    LiquidNotice.error("这台设备没有可打开的应用详情页")
-                                                }
-                                            }
-                                        )
-                                    }
                                 }
                             }
                         }
@@ -1038,21 +1037,15 @@ LiquidNotice.success("已忽略 $count 项高敏后台与剪贴板权限")
         // 液态玻璃外观与壁纸自定义弹窗
         AnimatedVisibility(
             visible = showAppearanceSheet,
-            // 缩放会把这个卡片单独包进一个离屏图层，和 Haze 的图层叠在一起时，
-            // 退场途中容易把模糊结果留在屏幕上。改成纯位移 + 淡出，干净且不再有残影。
-            enter = fadeIn(tween(200)) +
-                slideInVertically(
-                    animationSpec = spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow),
-                    initialOffsetY = { it / 14 }
-                ),
-            exit = fadeOut(tween(160)) +
-                slideOutVertically(tween(200)) { it / 16 }
+            // 不做整块位移动画：那会看起来像"一大块灰色矩形往上滑"。改成淡入 + 轻微缩放。
+            enter = fadeIn(tween(180)) + scaleIn(initialScale = 0.96f, animationSpec = tween(220)),
+            exit = fadeOut(tween(150)) + scaleOut(targetScale = 0.97f, animationSpec = tween(170))
         ) {
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.45f))
+                    .background(Color.Black.copy(alpha = 0.15f))
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null
@@ -1065,7 +1058,7 @@ LiquidNotice.success("已忽略 $count 项高敏后台与剪贴板权限")
                     shape = RoundedCornerShape(28.dp),
                     cornerRadiusDp = 28.dp,
                     blurRadius = 24.dp,
-                    tintAlpha = 0.20f,
+                    tintAlpha = 0.12f,
                     modifier = Modifier
                         .fillMaxWidth()
                         .clickable(
@@ -1271,8 +1264,8 @@ LiquidNotice.success("已忽略 $count 项高敏后台与剪贴板权限")
         // 按权限查看（从权限分类反查应用）
         AnimatedVisibility(
             visible = showPermissionBrowser,
-            enter = fadeIn(tween(180)) + slideInVertically(spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow)) { it / 12 },
-            exit = fadeOut(tween(150))
+            enter = fadeIn(tween(180)) + scaleIn(initialScale = 0.96f, animationSpec = tween(220)),
+            exit = fadeOut(tween(150)) + scaleOut(targetScale = 0.97f, animationSpec = tween(170))
         ) {
             PermissionBrowserSheet(
                 apps = apps,
@@ -2123,7 +2116,7 @@ private fun PermissionBrowserSheet(
         contentAlignment = Alignment.Center,
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.45f))
+            .background(Color.Black.copy(alpha = 0.15f))
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onDismiss() }
             .padding(horizontal = 18.dp)
     ) {
@@ -2132,7 +2125,7 @@ private fun PermissionBrowserSheet(
             shape = RoundedCornerShape(28.dp),
             cornerRadiusDp = 28.dp,
             blurRadius = 24.dp,
-            tintAlpha = 0.20f,
+            tintAlpha = 0.12f,
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(max = 640.dp)
