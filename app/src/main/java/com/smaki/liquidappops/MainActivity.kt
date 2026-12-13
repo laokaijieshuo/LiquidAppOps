@@ -1164,6 +1164,31 @@ LiquidNotice.success("已忽略 $count 项高敏后台与剪贴板权限")
                             )
                         )
 
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text("液态玻璃模糊强度", color = LiquidPalette.TextSecondary, fontSize = 12.sp)
+                            Text(
+                                "${bgConfig.blurStrengthDp.toInt()}",
+                                color = LiquidPalette.CyanGlow,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        Slider(
+                            value = bgConfig.blurStrengthDp,
+                            onValueChange = {
+                                bgConfig = bgConfig.copy(blurStrengthDp = it)
+                                BackgroundPreferences.saveBlurStrength(context, it)
+                            },
+                            valueRange = 8f..38f,
+                            colors = SliderDefaults.colors(
+                                thumbColor = LiquidPalette.VioletGlow,
+                                activeTrackColor = LiquidPalette.VioletGlow,
+                                inactiveTrackColor = Color.White.copy(alpha = 0.2f)
+                            )
+                        )
 
                         Spacer(modifier = Modifier.height(10.dp))
 

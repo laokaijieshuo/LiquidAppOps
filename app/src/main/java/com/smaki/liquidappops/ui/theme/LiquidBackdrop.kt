@@ -28,17 +28,17 @@ object LiquidBackdrop {
     var screenWidthPx: Int by mutableIntStateOf(0)
     var screenHeightPx: Int by mutableIntStateOf(0)
 
-    fun build(source: Bitmap): ImageBitmap {
+    fun build(source: Bitmap, radius: Int): ImageBitmap {
         val scale = 4
         val targetW = (source.width / scale).coerceAtLeast(60)
         val targetH = (source.height / scale).coerceAtLeast(60)
         val small = Bitmap.createScaledBitmap(source, targetW, targetH, true)
         // 小图上半径 5 × 四次模糊，放大到全屏后约等于 60~70px 的模糊半径，
         // 和 Haze 24dp（本地约 66px）观感接近。
-        return gaussianLikeBlur(small, radius = 5, passes = 4).asImageBitmap()
+        return gaussianLikeBlur(small, radius = radius.coerceIn(1, 24), passes = 4).asImageBitmap()
     }
 
-    fun buildPreset(preset: com.smaki.liquidappops.data.WallpaperPreset): ImageBitmap {
+    fun buildPreset(preset: com.smaki.liquidappops.data.WallpaperPreset, radius: Int): ImageBitmap {
         val w = 135
         val h = 270
         val palette = when (preset) {
@@ -87,7 +87,7 @@ object LiquidBackdrop {
         )
         canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), paint)
 
-        return gaussianLikeBlur(bitmap, radius = 3, passes = 3).asImageBitmap()
+        return gaussianLikeBlur(bitmap, radius = radius.coerceIn(1, 24), passes = 3).asImageBitmap()
     }
 
     private data class PresetPalette(val bg: IntArray, val orb1: Int, val orb2: Int, val orb3: Int)

@@ -15,6 +15,11 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.platform.LocalDensity
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -72,13 +77,20 @@ fun LiquidWallpaperBackground(
 ) {
     // 一张「整屏模糊底图」：照片走缩略+糊，内置渐变则按同样配色画一遍再糊。
     // 玻璃卡片按自己的屏幕位置从它上面裁一块贴上去。
-    val backdrop = remember(config.customBitmap, config.preset) {
-        val photo = config.customBitmap
-        if (config.preset == WallpaperPreset.CUSTOM_IMAGE && photo != null) {
-            LiquidBackdrop.build(photo)
-        } else {
-            LiquidBackdrop.buildPreset(config.preset)
+    // 模糊底图按滑杆强度重建（拖动时防抖 120ms），在后台线程算，避免卡手
+    val density = LocalDensity.current
+    LaunchedEffect(config.customBitmap, config.preset, config.blurStrengthDp) {
+        delay(120)
+        val smallRadius = (with(density) { config.blurStrengthDp.dp.toPx() } / 4f).roundToInt()
+        val built = withContext(Dispatchers.Default) {
+            val photo = config.customBitmap
+            if (config.preset == WallpaperPreset.CUSTOM_IMAGE && photo != null) {
+                LiquidBackdrop.build(photo, smallRadius)
+            } else {
+                LiquidBackdrop.buildPreset(config.preset, smallRadius)
+            }
         }
+        LiquidBackdrop.blurred = built
     }
     Box(
         modifier = modifier
@@ -86,7 +98,6 @@ fun LiquidWallpaperBackground(
             .onSizeChanged {
                 LiquidBackdrop.screenWidthPx = it.width
                 LiquidBackdrop.screenHeightPx = it.height
-                LiquidBackdrop.blurred = backdrop
             }
     ) {
         val customBmp = config.customBitmap
