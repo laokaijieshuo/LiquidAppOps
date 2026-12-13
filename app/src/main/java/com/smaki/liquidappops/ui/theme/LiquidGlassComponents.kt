@@ -65,9 +65,24 @@ object LiquidPalette {
     val GlassSpecularTop = Color(0x7AFFFFFF)
     val GlassSpecularMid = Color(0x1FFFFFFF)
 
-    val TextPrimary = Color(0xFFF8FAFC)
-    val TextSecondary = Color(0xFFE2E8F0)
-    val TextMuted = Color(0xFFCBD5E1)
+    // 文字颜色可随背景亮度自适应：亮壁纸下自动切成深色字，避免白字糊成一片。
+    var TextPrimary by mutableStateOf(Color(0xFFF8FAFC))
+        private set
+    var TextSecondary by mutableStateOf(Color(0xFFE2E8F0))
+        private set
+    var TextMuted by mutableStateOf(Color(0xFFCBD5E1))
+        private set
+
+    private val LightPrimary = Color(0xFF0B1220)
+    private val LightSecondary = Color(0xFF1E293B)
+    private val LightMuted = Color(0xFF475569)
+
+    /** 根据背景平均亮度切换文字配色。 */
+    fun applyAdaptiveText(onLightBackground: Boolean) {
+        TextPrimary = if (onLightBackground) LightPrimary else Color(0xFFF8FAFC)
+        TextSecondary = if (onLightBackground) LightSecondary else Color(0xFFE2E8F0)
+        TextMuted = if (onLightBackground) LightMuted else Color(0xFFCBD5E1)
+    }
 }
 
 @Composable

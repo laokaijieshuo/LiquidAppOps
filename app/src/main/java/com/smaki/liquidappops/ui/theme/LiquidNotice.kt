@@ -178,7 +178,7 @@ private fun NoticeCard(message: LiquidNotice.Message) {
             )
             Text(
                 text = message.text,
-                color = LiquidPalette.TextPrimary,
+                color = Color(0xFFF8FAFC),
                 fontSize = 12.5.sp,
                 lineHeight = 17.sp,
                 maxLines = 3

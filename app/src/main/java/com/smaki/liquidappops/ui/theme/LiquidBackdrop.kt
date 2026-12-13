@@ -35,7 +35,9 @@ object LiquidBackdrop {
         val small = Bitmap.createScaledBitmap(source, targetW, targetH, true)
         // 小图上半径 5 × 四次模糊，放大到全屏后约等于 60~70px 的模糊半径，
         // 和 Haze 24dp（本地约 66px）观感接近。
-        return gaussianLikeBlur(small, radius = radius.coerceIn(1, 24), passes = 4, dimAlpha = dimAlpha).asImageBitmap()
+        val out = gaussianLikeBlur(small, radius = radius.coerceIn(1, 24), passes = 4, dimAlpha = dimAlpha)
+        applyAdaptiveTextColor(out)
+        return out.asImageBitmap()
     }
 
     fun buildPreset(preset: com.smaki.liquidappops.data.WallpaperPreset, radius: Int, dimAlpha: Float): ImageBitmap {
@@ -87,10 +89,29 @@ object LiquidBackdrop {
         )
         canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), paint)
 
-        return gaussianLikeBlur(bitmap, radius = radius.coerceIn(1, 24), passes = 3, dimAlpha = dimAlpha).asImageBitmap()
+        val out = gaussianLikeBlur(bitmap, radius = radius.coerceIn(1, 24), passes = 3, dimAlpha = dimAlpha)
+        applyAdaptiveTextColor(out)
+        return out.asImageBitmap()
     }
 
     private data class PresetPalette(val bg: IntArray, val orb1: Int, val orb2: Int, val orb3: Int)
+
+    /** 按"压暗并模糊之后"的背景平均亮度，决定文字用浅色还是深色。 */
+    private fun applyAdaptiveTextColor(bitmap: Bitmap) {
+        val w = bitmap.width
+        val h = bitmap.height
+        val pixels = IntArray(w * h)
+        bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
+        var sum = 0.0
+        for (p in pixels) {
+            val r = (p ushr 16) and 0xFF
+            val g = (p ushr 8) and 0xFF
+            val b = p and 0xFF
+            sum += 0.2126 * r + 0.7152 * g + 0.0722 * b
+        }
+        val mean = (sum / pixels.size.coerceAtLeast(1)) / 255.0
+        LiquidPalette.applyAdaptiveText(mean > 0.58)
+    }
 
     /** 可分离盒式模糊：横一遍、竖一遍，重复几次就非常接近高斯。 */
     private fun gaussianLikeBlur(source: Bitmap, radius: Int, passes: Int, dimAlpha: Float): Bitmap {
