@@ -143,17 +143,14 @@ import com.smaki.liquidappops.ui.theme.LiquidSkeletonCard
 import com.smaki.liquidappops.ui.theme.LiquidWallpaperBackground
 import com.smaki.liquidappops.ui.theme.liquidPress
 import com.smaki.liquidappops.ui.theme.rememberShimmerBrush
-import com.smaki.liquidappops.ui.theme.rememberFps
 import com.smaki.liquidappops.ui.theme.staggeredReveal
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.haze
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.delay
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        requestHighRefreshRate()
         enableEdgeToEdge()
         setContent {
             MaterialTheme(
@@ -170,38 +167,6 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
-
-    /**
-     * 主动申请当前分辨率下的最高刷新率。
-     *
-     * MIUI / HyperOS 会把第三方应用默认按 60Hz 跑，即使系统已经解锁 120Hz；
-     * 通过 preferredDisplayModeId 指定同分辨率下刷新率最高的 display mode，
-     * 让 WindowManager 按这个 mode 合成。
-     */
-    @Suppress("DEPRECATION")
-    private fun requestHighRefreshRate() {
-        try {
-            val currentDisplay = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
-                display
-            } else {
-                windowManager.defaultDisplay
-            } ?: return
-            val active = currentDisplay.mode ?: return
-            val best = currentDisplay.supportedModes
-                .filter {
-                    it.physicalWidth == active.physicalWidth &&
-                        it.physicalHeight == active.physicalHeight
-                }
-                .maxByOrNull { it.refreshRate } ?: return
-            if (best.refreshRate <= active.refreshRate + 1f) return
-            window.attributes = window.attributes.apply {
-                preferredDisplayModeId = best.modeId
-                preferredRefreshRate = best.refreshRate
-            }
-        } catch (_: Throwable) {
-            // 个别机型不允许改 display mode，保持系统默认即可
-        }
-    }
 }
 
 @Composable
@@ -209,6 +174,7 @@ fun LiquidAppOpsScreen() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val bgHazeState = remember { HazeState() }
+    val topBarHazeState = remember { HazeState() }
 
     var bgConfig by remember { mutableStateOf(BackgroundPreferences.loadConfig(context)) }
     var showAppearanceSheet by remember { mutableStateOf(false) }
@@ -252,18 +218,6 @@ LiquidNotice.error("图片读取失败，换一张试试")
     var appOpsList by remember { mutableStateOf<List<AppOpItem>>(emptyList()) }
     var isLoadingOps by remember { mutableStateOf(false) }
     var selectedCategory by remember { mutableStateOf("全部") }
-
-    // 入场动画只在这个窗口内播放：之后列表滚动、新条目滑进来都不再逐个做动画，
-    // 否则滚动过程中每绑一个新行就起一条动画，直接拖垮帧率。
-    var revealWindow by remember { mutableStateOf(true) }
-    LaunchedEffect(selectedApp?.packageName) {
-        revealWindow = true
-        delay(900)
-        revealWindow = false
-    }
-
-    var showFps by remember { mutableStateOf(false) }
-    val currentFps = rememberFps(showFps)
 
     LaunchedEffect(Unit) {
         // 先载入「这台 ROM 认哪些 op」的缓存，避免每次进来都重新探测
@@ -331,10 +285,12 @@ LiquidNotice.error("图片读取失败，换一张试试")
         ) { currentApp ->
             if (currentApp == null) {
                 Box(modifier = Modifier.fillMaxSize()) {
-                    // 顶栏/底栏只对「静止的壁纸」做模糊（bgHazeState），不再把整屏滚动内容
-                    // 作为采样源 —— 否则每滚动一帧都要重录一张全屏图层再模糊两次，
-                    // 120Hz 下这就是掉帧的主因。渐变壁纸下肉眼看不出区别。
-                    Box(modifier = Modifier.fillMaxSize()) {
+                    // 底层与滚动列表容器（作为顶栏与底栏的 Haze 实时折射采样源）
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .haze(state = topBarHazeState)
+                    ) {
                         LiquidWallpaperBackground(
                             config = bgConfig,
                             modifier = Modifier
@@ -383,7 +339,7 @@ LiquidNotice.error("图片读取失败，换一张试试")
                                             hazeState = bgHazeState,
                                             blurRadiusDp = dynamicBlurDp,
                                             app = app,
-                                            motionEnabled = bgConfig.motionEnabled && revealWindow,
+                                            motionEnabled = bgConfig.motionEnabled,
                                             revealIndex = index,
                                             onClick = { openAppDetails(app) }
                                         )
@@ -412,7 +368,7 @@ LiquidNotice.show("未找到应用：$pkg")
                         }
                     }
 
-                    // 顶层悬浮玻璃控制台（独立于 .haze(state = bgHazeState) 之外，避免自身被模糊遮挡）
+                    // 顶层悬浮玻璃控制台（独立于 .haze(state = topBarHazeState) 之外，避免自身被模糊遮挡）
                     if (mainTab == 0) {
                         val filteredCount = remember(apps, searchQuery, appFilter) {
                             apps.count { app ->
@@ -429,7 +385,7 @@ LiquidNotice.show("未找到应用：$pkg")
                                 .padding(top = statusBarPad + 10.dp, start = 16.dp, end = 16.dp)
                         ) {
                             LiquidGlassCard(
-                                hazeState = bgHazeState,
+                                hazeState = topBarHazeState,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(188.dp)
@@ -490,10 +446,7 @@ LiquidNotice.show("未找到应用：$pkg")
                                                 overflow = TextOverflow.Ellipsis
                                             )
                                             Text(
-                                                text = buildString {
-                                                    append("权限中枢 · ${animatedCount} 个应用")
-                                                    if (showFps) append(" · ${currentFps} FPS")
-                                                },
+                                                text = "权限中枢 · ${animatedCount} 个应用",
                                                 color = LiquidPalette.TextMuted,
                                                 fontSize = 10.sp,
                                                 maxLines = 1,
@@ -656,7 +609,7 @@ LiquidNotice.error("未获取到 Root，请在 KernelSU / Magisk 里授予本应
                         }
                     } else {
                         BehaviorMonitorTopConsole(
-                            bgHazeState = bgHazeState,
+                            topBarHazeState = topBarHazeState,
                             statusBarPad = statusBarPad,
                             blurRadiusDp = dynamicBlurDp,
                             apps = apps,
@@ -680,7 +633,7 @@ LiquidNotice.error("未获取到 Root，请在 KernelSU / Magisk 里授予本应
                             .padding(bottom = navBarPad + 12.dp, start = 58.dp, end = 58.dp)
                     ) {
                         LiquidGlassCard(
-                            hazeState = bgHazeState,
+                            hazeState = topBarHazeState,
                             shape = CircleShape,
                             cornerRadiusDp = 32.dp,
                             blurRadius = (bgConfig.blurStrengthDp + 4f).dp,
@@ -718,7 +671,11 @@ LiquidNotice.error("未获取到 Root，请在 KernelSU / Magisk 里授予本应
                 }
 
                 Box(modifier = Modifier.fillMaxSize()) {
-                    Box(modifier = Modifier.fillMaxSize()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .haze(state = topBarHazeState)
+                    ) {
                         LiquidWallpaperBackground(
                             config = bgConfig,
                             modifier = Modifier
@@ -757,7 +714,7 @@ LiquidNotice.error("未获取到 Root，请在 KernelSU / Magisk 里授予本应
                                         hazeState = bgHazeState,
                                         blurRadiusDp = dynamicBlurDp,
                                         item = op,
-                                        motionEnabled = bgConfig.motionEnabled && revealWindow,
+                                        motionEnabled = bgConfig.motionEnabled,
                                         revealIndex = index,
                                         onSelectMode = { newMode ->
                                             scope.launch {
@@ -815,7 +772,7 @@ if (result.ok) LiquidNotice.success(toast) else LiquidNotice.error(toast)
                             }
                     ) {
                         LiquidGlassCard(
-                            hazeState = bgHazeState,
+                            hazeState = topBarHazeState,
                             shape = RoundedCornerShape(24.dp),
                             cornerRadiusDp = 24.dp,
                             blurRadius = (bgConfig.blurStrengthDp + 4f).dp,
@@ -961,7 +918,7 @@ LiquidNotice.success("已忽略 $count 项高敏后台与剪贴板权限")
                     .padding(horizontal = 20.dp)
             ) {
                 LiquidGlassCard(
-                    hazeState = bgHazeState,
+                    hazeState = topBarHazeState,
                     shape = RoundedCornerShape(28.dp),
                     cornerRadiusDp = 28.dp,
                     blurRadius = 32.dp,
@@ -1164,32 +1121,6 @@ LiquidNotice.success("已忽略 $count 项高敏后台与剪贴板权限")
                                     bgConfig = bgConfig.copy(motionEnabled = next)
                                     BackgroundPreferences.saveMotionEnabled(context, next)
                                 }
-                            )
-                        }
-
-                        Spacer(modifier = Modifier.height(8.dp))
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "实时帧率",
-                                    color = LiquidPalette.TextSecondary,
-                                    fontSize = 12.sp
-                                )
-                                Text(
-                                    text = "排查掉帧时打开，显示在顶栏副标题里",
-                                    color = LiquidPalette.TextMuted,
-                                    fontSize = 10.5.sp
-                                )
-                            }
-                            FilterPill(
-                                label = if (showFps) "显示中" else "隐藏",
-                                selected = showFps,
-                                onClick = { showFps = !showFps }
                             )
                         }
                     }
@@ -1430,8 +1361,6 @@ private fun AppItemGlassRow(
         cornerRadiusDp = 18.dp,
         blurRadius = blurRadiusDp,
         tintAlpha = 0.06f,
-        // 滚动列表里的行不做实时模糊，见 LiquidGlassCard 的 blur 参数说明
-        blur = false,
         modifier = Modifier
             .fillMaxWidth()
             .staggeredReveal(index = revealIndex, enabled = motionEnabled)
@@ -1646,10 +1575,8 @@ private fun AppOpGlassItemCard(
         blurRadius = blurRadiusDp,
         tintAlpha = 0.09f,
         accentGlow = accentColor,
-        // 列表里每张卡片都跑一条无限循环的高光，等于每帧都在重绘，滚动时直接吃掉帧率
-        sheen = false,
+        sheen = motionEnabled,
         sheenOffsetMs = 900 + (revealIndex % 4) * 700,
-        blur = false,
         modifier = Modifier
             .fillMaxWidth()
             .staggeredReveal(index = revealIndex, enabled = motionEnabled)
