@@ -79,15 +79,15 @@ fun LiquidWallpaperBackground(
     // 玻璃卡片按自己的屏幕位置从它上面裁一块贴上去。
     // 模糊底图按滑杆强度重建（拖动时防抖 120ms），在后台线程算，避免卡手
     val density = LocalDensity.current
-    LaunchedEffect(config.customBitmap, config.preset, config.blurStrengthDp) {
+    LaunchedEffect(config.customBitmap, config.preset, config.blurStrengthDp, config.dimAlpha) {
         delay(120)
         val smallRadius = (with(density) { config.blurStrengthDp.dp.toPx() } / 4f).roundToInt()
         val built = withContext(Dispatchers.Default) {
             val photo = config.customBitmap
             if (config.preset == WallpaperPreset.CUSTOM_IMAGE && photo != null) {
-                LiquidBackdrop.build(photo, smallRadius)
+                LiquidBackdrop.build(photo, smallRadius, config.dimAlpha)
             } else {
-                LiquidBackdrop.buildPreset(config.preset, smallRadius)
+                LiquidBackdrop.buildPreset(config.preset, smallRadius, config.dimAlpha)
             }
         }
         LiquidBackdrop.blurred = built

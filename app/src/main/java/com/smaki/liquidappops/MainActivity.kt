@@ -343,6 +343,12 @@ LiquidNotice.error("图片读取失败，换一张试试")
     val dynamicBlurDp = bgConfig.blurStrengthDp.dp
 
     Box(modifier = Modifier.fillMaxSize()) {
+        // 壁纸固定在最底层：转场时只有列表和详情在动，背景纹丝不动
+        LiquidWallpaperBackground(
+            config = bgConfig,
+            modifier = Modifier.fillMaxSize()
+        )
+
         // 进出应用用「整屏平移」而不是交叉淡化：两个页面全程都是不透明的，
         // 一左一右恰好拼满屏幕，任何一帧都不会露出底色，也不会出现半透明叠加。
         // 列表页常驻在底层，详情页作为覆盖层滑进来。
@@ -368,13 +374,6 @@ LiquidNotice.error("图片读取失败，换一张试试")
                         modifier = Modifier
                             .fillMaxSize()
                     ) {
-                        // 每个页面自带一份壁纸：既是卡片的模糊源，也让顶栏/底栏能连壁纸一起采样。
-                        LiquidWallpaperBackground(
-                            config = bgConfig,
-                            modifier = Modifier
-                                .fillMaxSize()
-                        )
-
                         if (mainTab == 0) {
                             val filteredApps = remember(apps, searchQuery, appFilter) {
                                 apps.filter { app ->
@@ -806,12 +805,6 @@ LiquidNotice.error("未获取到 Root，请在 KernelSU / Magisk 里授予本应
                         modifier = Modifier
                             .fillMaxSize()
                     ) {
-                        LiquidWallpaperBackground(
-                            config = bgConfig,
-                            modifier = Modifier
-                                .fillMaxSize()
-                        )
-
                         if (isLoadingOps) {
                             val shimmer = rememberShimmerBrush()
                             Column(

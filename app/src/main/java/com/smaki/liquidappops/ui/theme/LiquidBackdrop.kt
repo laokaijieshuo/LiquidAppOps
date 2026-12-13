@@ -28,17 +28,17 @@ object LiquidBackdrop {
     var screenWidthPx: Int by mutableIntStateOf(0)
     var screenHeightPx: Int by mutableIntStateOf(0)
 
-    fun build(source: Bitmap, radius: Int): ImageBitmap {
+    fun build(source: Bitmap, radius: Int, dimAlpha: Float): ImageBitmap {
         val scale = 4
         val targetW = (source.width / scale).coerceAtLeast(60)
         val targetH = (source.height / scale).coerceAtLeast(60)
         val small = Bitmap.createScaledBitmap(source, targetW, targetH, true)
         // 小图上半径 5 × 四次模糊，放大到全屏后约等于 60~70px 的模糊半径，
         // 和 Haze 24dp（本地约 66px）观感接近。
-        return gaussianLikeBlur(small, radius = radius.coerceIn(1, 24), passes = 4).asImageBitmap()
+        return gaussianLikeBlur(small, radius = radius.coerceIn(1, 24), passes = 4, dimAlpha = dimAlpha).asImageBitmap()
     }
 
-    fun buildPreset(preset: com.smaki.liquidappops.data.WallpaperPreset, radius: Int): ImageBitmap {
+    fun buildPreset(preset: com.smaki.liquidappops.data.WallpaperPreset, radius: Int, dimAlpha: Float): ImageBitmap {
         val w = 135
         val h = 270
         val palette = when (preset) {
@@ -87,13 +87,13 @@ object LiquidBackdrop {
         )
         canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), paint)
 
-        return gaussianLikeBlur(bitmap, radius = radius.coerceIn(1, 24), passes = 3).asImageBitmap()
+        return gaussianLikeBlur(bitmap, radius = radius.coerceIn(1, 24), passes = 3, dimAlpha = dimAlpha).asImageBitmap()
     }
 
     private data class PresetPalette(val bg: IntArray, val orb1: Int, val orb2: Int, val orb3: Int)
 
     /** 可分离盒式模糊：横一遍、竖一遍，重复几次就非常接近高斯。 */
-    private fun gaussianLikeBlur(source: Bitmap, radius: Int, passes: Int): Bitmap {
+    private fun gaussianLikeBlur(source: Bitmap, radius: Int, passes: Int, dimAlpha: Float): Bitmap {
         val w = source.width
         val h = source.height
         var pixels = IntArray(w * h)
@@ -101,6 +101,20 @@ object LiquidBackdrop {
         repeat(passes) {
             pixels = blurHorizontal(pixels, w, h, radius)
             pixels = blurVertical(pixels, w, h, radius)
+        }
+        // 先压暗、再模糊：玻璃里看到的应该是"压暗之后的背景"，
+        // 否则亮壁纸下玻璃仍然发白，和外面已经压暗的背景对不上。
+        if (dimAlpha > 0.001f) {
+            val keep = (1f - dimAlpha.coerceIn(0f, 0.9f))
+            val factor = (keep * 256).toInt().coerceIn(0, 256)
+            for (i in pixels.indices) {
+                val p = pixels[i]
+                val a = (p ushr 24) and 0xFF
+                val r = (((p ushr 16) and 0xFF) * factor) shr 8
+                val g = (((p ushr 8) and 0xFF) * factor) shr 8
+                val b = ((p and 0xFF) * factor) shr 8
+                pixels[i] = (a shl 24) or (r shl 16) or (g shl 8) or b
+            }
         }
         val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         out.setPixels(pixels, 0, w, 0, 0, w, h)
