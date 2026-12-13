@@ -105,6 +105,10 @@ fun Modifier.staggeredReveal(
     distanceDp: Float = LiquidMotion.RevealDistanceDp,
     durationMs: Int = LiquidMotion.RevealDurationMs
 ): Modifier {
+    // 关掉入场动画时连 graphicsLayer 都不要挂：带 alpha 的图层会让每一行都被单独
+    // 离屏合成，滚动时白白多出一堆 GPU 开销。
+    if (!enabled) return this
+
     var started by remember { mutableStateOf(false) }
     LaunchedEffect(enabled, index) {
         if (!enabled) {

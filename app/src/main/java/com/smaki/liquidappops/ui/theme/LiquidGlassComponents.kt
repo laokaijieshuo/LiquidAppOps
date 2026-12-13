@@ -181,27 +181,42 @@ fun LiquidGlassCard(
     accentGlow: Color = LiquidPalette.CyanGlow,
     sheen: Boolean = false,
     sheenOffsetMs: Int = 1500,
+    /**
+     * 是否做实时背景模糊（Haze）。
+     *
+     * 列表里每一行都单独模糊一次是很贵的：滚动时每帧要对 8 张卡片各做一遍高斯模糊，
+     * 120Hz 下几乎必然掉帧。滚动列表里的行因此默认关掉实时模糊，只留半透明底色 +
+     * 描边 —— 背景本身是平滑的极光渐变，肉眼看不出差别，但每帧省掉 8 次模糊。
+     * 顶栏、底栏、弹窗这些"真的压在内容上"的少数浮层仍然开模糊。
+     */
+    blur: Boolean = true,
     content: @Composable BoxScope.() -> Unit
 ) {
     Box(
         modifier = modifier
             .clip(shape)
-            .hazeChild(
-                state = hazeState,
-                // 必须把圆角 shape 交给 Haze：它自己会按这个形状裁剪模糊层。
-                // 只靠外层 Modifier.clip() 时，Haze 的离屏渲染层在某些机型上会漏出一个
-                // 直角矩形（就是那块“液态玻璃背后的实色块”）。
-                shape = shape,
-                style = HazeStyle(
-                    tint = Color.White.copy(alpha = 0.05f),
-                    blurRadius = blurRadius,
-                    noiseFactor = 0.015f
-                )
+            .then(
+                if (blur) {
+                    Modifier.hazeChild(
+                        state = hazeState,
+                        // 必须把圆角 shape 交给 Haze：它自己会按这个形状裁剪模糊层。
+                        // 只靠外层 Modifier.clip() 时，Haze 的离屏渲染层在某些机型上会漏出一个
+                        // 直角矩形（就是那块“液态玻璃背后的实色块”）。
+                        shape = shape,
+                        style = HazeStyle(
+                            tint = Color.White.copy(alpha = 0.05f),
+                            blurRadius = blurRadius,
+                            noiseFactor = 0.0f
+                        )
+                    )
+                } else {
+                    Modifier
+                }
             )
             .background(
                 brush = Brush.verticalGradient(
                     colors = listOf(
-                        Color.White.copy(alpha = tintAlpha + 0.05f),
+                        Color.White.copy(alpha = tintAlpha + if (blur) 0.05f else 0.09f),
                         Color.White.copy(alpha = tintAlpha * 0.55f),
                         accentGlow.copy(alpha = 0.05f)
                     )

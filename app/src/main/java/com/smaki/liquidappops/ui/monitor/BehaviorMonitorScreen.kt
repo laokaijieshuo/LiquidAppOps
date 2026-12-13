@@ -253,7 +253,7 @@ fun BehaviorMonitorScrollContent(
 
 @Composable
 fun BehaviorMonitorTopConsole(
-    topBarHazeState: HazeState,
+    bgHazeState: HazeState,
     statusBarPad: Dp,
     blurRadiusDp: Dp,
     apps: List<AppInfoItem>,
@@ -317,7 +317,7 @@ LiquidNotice.success("已导出 $count 条审计日志至 CSV")
             .padding(top = statusBarPad + 10.dp, start = 16.dp, end = 16.dp)
     ) {
         LiquidGlassCard(
-            hazeState = topBarHazeState,
+            hazeState = bgHazeState,
             shape = RoundedCornerShape(26.dp),
             cornerRadiusDp = 26.dp,
             blurRadius = blurRadiusDp + 4.dp,
@@ -683,6 +683,7 @@ private fun TimelineEventGlassCard(
         blurRadius = blurRadiusDp,
         tintAlpha = 0.08f,
         accentGlow = accent,
+        blur = false,
         modifier = Modifier
             .fillMaxWidth()
             .staggeredReveal(index = revealIndex)
@@ -788,6 +789,7 @@ private fun OffenderRankGlassCard(
         blurRadius = blurRadiusDp,
         tintAlpha = 0.09f,
         accentGlow = rankColor,
+        blur = false,
         modifier = Modifier
             .fillMaxWidth()
             .staggeredReveal(index = revealIndex)
@@ -899,6 +901,7 @@ private fun NetworkSocketGlassCard(
         blurRadius = blurRadiusDp,
         tintAlpha = 0.08f,
         accentGlow = LiquidPalette.IndigoGlow,
+        blur = false,
         modifier = Modifier
             .fillMaxWidth()
             .staggeredReveal(index = revealIndex)
