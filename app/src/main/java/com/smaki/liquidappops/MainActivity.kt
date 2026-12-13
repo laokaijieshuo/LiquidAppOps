@@ -353,14 +353,12 @@ LiquidNotice.error("图片读取失败，换一张试试")
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .haze(state = topBarHazeState)
                     ) {
                         // 每个页面自带一份壁纸：既是卡片的模糊源，也让顶栏/底栏能连壁纸一起采样。
                         LiquidWallpaperBackground(
                             config = bgConfig,
                             modifier = Modifier
                                 .fillMaxSize()
-                                .haze(state = bgHazeState)
                         )
 
                         if (mainTab == 0) {
@@ -768,13 +766,11 @@ LiquidNotice.error("未获取到 Root，请在 KernelSU / Magisk 里授予本应
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .haze(state = topBarHazeState)
                     ) {
                         LiquidWallpaperBackground(
                             config = bgConfig,
                             modifier = Modifier
                                 .fillMaxSize()
-                                .haze(state = bgHazeState)
                         )
 
                         if (isLoadingOps) {

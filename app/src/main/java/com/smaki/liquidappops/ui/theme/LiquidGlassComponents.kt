@@ -16,6 +16,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
@@ -23,19 +26,24 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.smaki.liquidappops.data.BackgroundConfig
 import com.smaki.liquidappops.data.WallpaperPreset
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeStyle
-import dev.chrisbanes.haze.hazeChild
-import kotlin.math.cos
-import kotlin.math.sin
+import kotlin.math.roundToInt
+
 
 object LiquidPalette {
     val DeepSpaceStart = Color(0xFF04050A)
@@ -62,7 +70,24 @@ fun LiquidWallpaperBackground(
     config: BackgroundConfig,
     modifier: Modifier = Modifier
 ) {
-    Box(modifier = modifier.fillMaxSize()) {
+    // 自定义照片：额外生成一张 1/10 尺寸的缩略图当作「整屏模糊底图」，
+    // 玻璃卡片按自己的屏幕位置从它上面裁一块贴上去。
+    val backdrop = remember(config.customBitmap) {
+        config.customBitmap?.takeIf { config.preset == WallpaperPreset.CUSTOM_IMAGE }?.let { src ->
+            val w = (src.width / 10).coerceAtLeast(24)
+            val h = (src.height / 10).coerceAtLeast(24)
+            android.graphics.Bitmap.createScaledBitmap(src, w, h, true).asImageBitmap()
+        }
+    }
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .onSizeChanged {
+                LiquidBackdrop.screenWidthPx = it.width
+                LiquidBackdrop.screenHeightPx = it.height
+                LiquidBackdrop.blurred = backdrop
+            }
+    ) {
         val customBmp = config.customBitmap
         if (config.preset == WallpaperPreset.CUSTOM_IMAGE && customBmp != null) {
             Image(
@@ -199,28 +224,33 @@ fun LiquidGlassCard(
     darkBase: Boolean = false,
     content: @Composable BoxScope.() -> Unit
 ) {
+    // 卡片在根布局里的位置：用来决定从「整屏模糊底图」上裁哪一块
+    var positionInRoot by remember { mutableStateOf(Offset.Zero) }
+    val backdrop = LiquidBackdrop.blurred
+    val screenW = LiquidBackdrop.screenWidthPx
+    val screenH = LiquidBackdrop.screenHeightPx
+
     Box(
         modifier = modifier
             .clip(shape)
-            .then(
-                if (blur) {
-                    Modifier.hazeChild(
-                        state = hazeState,
-                        // 必须把圆角 shape 交给 Haze：它自己会按这个形状裁剪模糊层。
-                        // 只靠外层 Modifier.clip() 时，Haze 的离屏渲染层在某些机型上会漏出一个
-                        // 直角矩形（就是那块“液态玻璃背后的实色块”）。
-                        shape = shape,
-                        style = HazeStyle(
-                            tint = Color.White.copy(alpha = 0.05f),
-                            blurRadius = blurRadius,
-                            // 噪点只影响观感细节，但每个像素都要算，直接关掉
-                            noiseFactor = 0.0f
-                        )
+            .onGloballyPositioned { positionInRoot = it.positionInRoot() }
+            .drawBehind {
+                // 按卡片当前位置，从整屏模糊底图裁一块贴进来。
+                // 位置每帧都跟着卡片走，所以滚动时玻璃背后的画面是跟着动的。
+                if (blur && backdrop != null && screenW > 0 && screenH > 0) {
+                    drawImage(
+                        image = backdrop,
+                        srcOffset = IntOffset.Zero,
+                        srcSize = IntSize(backdrop.width, backdrop.height),
+                        dstOffset = IntOffset(
+                            (-positionInRoot.x).roundToInt(),
+                            (-positionInRoot.y).roundToInt()
+                        ),
+                        dstSize = IntSize(screenW, screenH),
+                        filterQuality = FilterQuality.Low
                     )
-                } else {
-                    Modifier
                 }
-            )
+            }
             .background(
                 brush = if (darkBase) {
                     Brush.verticalGradient(
