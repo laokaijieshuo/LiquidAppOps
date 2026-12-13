@@ -322,8 +322,6 @@ LiquidNotice.success("已导出 $count 条审计日志至 CSV")
             cornerRadiusDp = 26.dp,
             blurRadius = blurRadiusDp + 4.dp,
             tintAlpha = 0.14f,
-            blur = false,
-            darkBase = true,
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(modifier = Modifier.padding(14.dp)) {

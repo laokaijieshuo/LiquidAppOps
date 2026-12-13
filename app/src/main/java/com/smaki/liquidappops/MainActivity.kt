@@ -218,6 +218,7 @@ fun LiquidAppOpsScreen() {
 
     var bgConfig by remember { mutableStateOf(BackgroundPreferences.loadConfig(context)) }
     var showAppearanceSheet by remember { mutableStateOf(false) }
+    var showPermissionBrowser by remember { mutableStateOf(false) }
     var mainTab by remember { mutableIntStateOf(0) } // 0=权限控制, 1=行为监测
     var monitorSubTab by remember { mutableIntStateOf(0) } // 0=全局时间线, 1=偷跑排行, 2=联网探针
     var monitorOnlyBg by remember { mutableStateOf(false) }
@@ -543,6 +544,25 @@ LiquidNotice.show("未找到应用：$pkg")
                                                 imageVector = Icons.Rounded.Palette,
                                                 contentDescription = "更换背景",
                                                 tint = LiquidPalette.CyanGlow,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        }
+
+                                        Spacer(modifier = Modifier.width(6.dp))
+
+                                        Box(
+                                            contentAlignment = Alignment.Center,
+                                            modifier = Modifier
+                                                .size(30.dp)
+                                                .clip(CircleShape)
+                                                .background(Color.White.copy(alpha = 0.10f))
+                                                .border(1.dp, Color.White.copy(alpha = 0.20f), CircleShape)
+                                                .liquidPress { showPermissionBrowser = true }
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Security,
+                                                contentDescription = "按权限查看",
+                                                tint = LiquidPalette.VioletGlow,
                                                 modifier = Modifier.size(16.dp)
                                             )
                                         }
@@ -1248,6 +1268,22 @@ LiquidNotice.success("已忽略 $count 项高敏后台与剪贴板权限")
                     }
                 }
             }
+        }
+
+        // 按权限查看（从权限分类反查应用）
+        AnimatedVisibility(
+            visible = showPermissionBrowser,
+            enter = fadeIn(tween(180)) + slideInVertically(spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow)) { it / 12 },
+            exit = fadeOut(tween(150))
+        ) {
+            PermissionBrowserSheet(
+                apps = apps,
+                onDismiss = { showPermissionBrowser = false },
+                onOpenApp = { pkg ->
+                    showPermissionBrowser = false
+                    apps.firstOrNull { it.packageName == pkg }?.let { openAppDetails(it) }
+                }
+            )
         }
 
         // 应用内浮层提示（替代系统 Toast），浮在导航栏之上
@@ -2062,6 +2098,208 @@ private fun SystemManagedEntryRow(
                 tint = LiquidPalette.AmberGlow.copy(alpha = 0.7f),
                 modifier = Modifier.size(18.dp)
             )
+        }
+    }
+}
+
+/**
+ * 「按权限查看」：从权限分类出发，列出该类下的操作，再反查哪些应用把这项设成了什么。
+ * 点某个应用就跳到它的详情页。
+ */
+@Composable
+private fun PermissionBrowserSheet(
+    apps: List<AppInfoItem>,
+    onDismiss: () -> Unit,
+    onOpenApp: (String) -> Unit
+) {
+    var category by remember { mutableStateOf(RootAppOpsRepository.catalog.firstOrNull()?.category ?: "存储与媒体") }
+    var openedOp by remember { mutableStateOf<RootAppOpsRepository.OpCatalogEntry?>(null) }
+    var loading by remember { mutableStateOf(false) }
+    var result by remember { mutableStateOf<Map<OpMode, List<String>>>(emptyMap()) }
+    val scope = rememberCoroutineScope()
+    val categories = remember { RootAppOpsRepository.catalog.map { it.category }.distinct() }
+    val ops = remember(category) { RootAppOpsRepository.catalog.filter { it.category == category } }
+    val nameOf = remember(apps) { apps.associate { it.packageName to it.appName } }
+
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.68f))
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onDismiss() }
+            .padding(horizontal = 18.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 640.dp)
+                .clip(RoundedCornerShape(28.dp))
+                .background(Brush.verticalGradient(listOf(Color(0xF2161D31), Color(0xF2090C16))))
+                .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(28.dp))
+                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
+        ) {
+            Column(modifier = Modifier.padding(18.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (openedOp != null) {
+                            GlassIconButton(
+                                icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                                contentDescription = "返回",
+                                tint = LiquidPalette.TextPrimary,
+                                sizeDp = 28,
+                                iconSizeDp = 15,
+                                onClick = { openedOp = null }
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                        }
+                        Text(
+                            text = openedOp?.title ?: "按权限查看",
+                            color = LiquidPalette.TextPrimary,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    GlassIconButton(
+                        icon = Icons.Rounded.Close,
+                        contentDescription = "关闭",
+                        tint = LiquidPalette.TextPrimary,
+                        sizeDp = 28,
+                        iconSizeDp = 15,
+                        onClick = onDismiss
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                if (openedOp == null) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(7.dp)
+                    ) {
+                        categories.forEach { cat ->
+                            FilterPill(
+                                label = cat,
+                                selected = category == cat,
+                                onClick = { category = cat }
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(ops, key = { it.opName }) { entry ->
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(Color.White.copy(alpha = 0.05f))
+                                    .liquidPress(scaleDown = 0.985f) {
+                                        openedOp = entry
+                                        loading = true
+                                        result = emptyMap()
+                                        scope.launch {
+                                            result = RootAppOpsRepository.appsForOp(entry.opName)
+                                            loading = false
+                                        }
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 10.dp)
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = entry.title,
+                                        color = LiquidPalette.TextPrimary,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = entry.opName,
+                                        color = LiquidPalette.CyanGlow.copy(alpha = 0.75f),
+                                        fontSize = 10.sp,
+                                        maxLines = 1
+                                    )
+                                }
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                    contentDescription = null,
+                                    tint = LiquidPalette.TextMuted.copy(alpha = 0.5f),
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    Text(
+                        text = openedOp?.opName ?: "",
+                        color = LiquidPalette.CyanGlow.copy(alpha = 0.8f),
+                        fontSize = 11.sp,
+                        maxLines = 1
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    if (loading) {
+                        Box(modifier = Modifier.fillMaxWidth().height(80.dp), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(color = LiquidPalette.CyanGlow, strokeWidth = 2.dp)
+                        }
+                    } else if (result.isEmpty()) {
+                        Text(
+                            text = "没有任何应用把它设成非默认模式",
+                            color = LiquidPalette.TextMuted,
+                            fontSize = 12.sp
+                        )
+                    } else {
+                        LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            result.forEach { (mode, packages) ->
+                                item(key = "head_${mode.name}") {
+                                    Text(
+                                        text = "${mode.label} · ${packages.size}",
+                                        color = LiquidPalette.AmberGlow,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(top = 6.dp, bottom = 4.dp)
+                                    )
+                                }
+                                items(packages, key = { "${mode.name}_$it" }) { pkg ->
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(Color.White.copy(alpha = 0.04f))
+                                            .liquidPress(scaleDown = 0.985f) { onOpenApp(pkg) }
+                                            .padding(horizontal = 10.dp, vertical = 8.dp)
+                                    ) {
+                                        Text(
+                                            text = nameOf[pkg] ?: pkg,
+                                            color = LiquidPalette.TextPrimary,
+                                            fontSize = 12.5.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        Text(
+                                            text = pkg,
+                                            color = LiquidPalette.TextMuted.copy(alpha = 0.55f),
+                                            fontSize = 9.5.sp,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }

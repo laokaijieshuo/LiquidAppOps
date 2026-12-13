@@ -632,6 +632,30 @@ object RootAppOpsRepository {
         return opDict[opName] ?: (smartTranslateOp(opName) to guessCategory(opName))
     }
 
+    data class OpCatalogEntry(val opName: String, val title: String, val category: String)
+
+    /** 全部已知操作（按分类、标题排序），供"按权限看"列表使用。 */
+    val catalog: List<OpCatalogEntry> by lazy {
+        opDict.map { (op, pair) -> OpCatalogEntry(op, pair.first, pair.second) }
+            .sortedWith(compareBy({ it.category }, { it.title }))
+    }
+
+    /**
+     * 查某个操作被哪些应用设成了什么模式。
+     * 用 `cmd appops query-op <OP> <MODE>`，每个模式一次调用，比逐个应用去 get 快得多。
+     */
+    suspend fun appsForOp(opName: String): Map<OpMode, List<String>> {
+        val result = LinkedHashMap<OpMode, List<String>>()
+        for (mode in listOf(OpMode.ALLOW, OpMode.FOREGROUND, OpMode.IGNORE, OpMode.DENY)) {
+            val res = execRoot("cmd appops query-op $opName ${mode.cliValue}")
+            val packages = res.stdout.lines()
+                .map { it.trim() }
+                .filter { it.isNotEmpty() && !it.startsWith("No operations") && it.contains('.') }
+            if (packages.isNotEmpty()) result[mode] = packages
+        }
+        return result
+    }
+
     private fun smartTranslateOp(opName: String): String {
         val parts = opName.split("_").filter { it.isNotBlank() }
         if (parts.isEmpty()) return opName
