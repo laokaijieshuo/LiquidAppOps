@@ -234,9 +234,10 @@ LiquidNotice.error("图片读取失败，换一张试试")
         }
     }
 
-    fun openAppDetails(app: AppInfoItem) {
+    fun openAppDetails(app: AppInfoItem, resetCategory: Boolean = true) {
         selectedApp = app
-        selectedCategory = "全部"
+        // 刷新时保留当前分类，只有真正切换到另一个应用才回到「全部」
+        if (resetCategory) selectedCategory = "全部"
         isLoadingOps = true
         scope.launch {
             appOpsList = RootAppOpsRepository.getAppOpsForPackage(app.packageName)
@@ -659,6 +660,10 @@ LiquidNotice.error("未获取到 Root，请在 KernelSU / Magisk 里授予本应
                 val categories = remember(appOpsList) {
                     listOf("全部") + appOpsList.map { it.category }.distinct()
                 }
+                // 刷新后如果当前分类已经没有条目了，退回「全部」，避免出现空白页
+                LaunchedEffect(categories) {
+                    if (selectedCategory !in categories) selectedCategory = "全部"
+                }
                 val visibleOps = remember(appOpsList, selectedCategory) {
                     if (selectedCategory == "全部") appOpsList else appOpsList.filter { it.category == selectedCategory }
                 }
@@ -699,17 +704,17 @@ LiquidNotice.error("未获取到 Root，请在 KernelSU / Magisk 里授予本应
                                 ),
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                if (isMiuiFamily()) {
-                                    item(key = "miui_ops_notice") {
-                                        MiuiOpsNotice(
-                                            hazeState = bgHazeState,
+                                // 只在「后台与自启」这一类里给一次入口，其他分类不再重复出现
+                                val hasVendorOps = visibleOps.any {
+                                    RootAppOpsRepository.isVendorManagedOp(it.opName)
+                                }
+                                if (isMiuiFamily() && !hasVendorOps && selectedCategory == "后台与自启") {
+                                    item(key = "miui_ops_hint") {
+                                        MiuiOpsHintRow(
                                             onOpenAutostart = {
                                                 if (!openMiuiAutostart(context, currentApp.packageName)) {
-LiquidNotice.error("没找到系统自启动管理页，已退回应用详情")
+                                                    LiquidNotice.error("没找到系统自启动管理页，已退回应用详情")
                                                 }
-                                            },
-                                            onOpenAppSettings = {
-                                                openAppSystemSettings(context, currentApp.packageName)
                                             }
                                         )
                                     }
@@ -736,7 +741,7 @@ LiquidNotice.error("没找到系统自启动管理页，已退回应用详情")
                                                 val toast = when {
                                                     result.ok && result.detail == "已生效" -> "已生效"
                                                     result.ok -> result.detail
-                                                    result.unsupported -> "该机型不支持此 AppOp，已为你打开系统权限页"
+                                                    result.unsupported -> "这台机型不支持该 AppOp，请到系统权限页设置"
                                                     else -> result.detail.ifBlank { "写入失败" }
                                                 }
 if (result.ok) LiquidNotice.success(toast) else LiquidNotice.error(toast)
@@ -753,7 +758,12 @@ if (result.ok) LiquidNotice.success(toast) else LiquidNotice.error(toast)
                                                 )
                                                 context.startActivity(intent)
                                             } catch (_: Exception) {
-LiquidNotice.error("这台设备没有直接跳转该设置页的入口")
+                                                LiquidNotice.error("这台设备没有直接跳转该设置页的入口")
+                                            }
+                                        },
+                                        onOpenVendorSettings = {
+                                            if (!openMiuiAutostart(context, currentApp.packageName)) {
+                                                LiquidNotice.error("没找到系统自启动管理页，已退回应用详情")
                                             }
                                         }
                                     )
@@ -826,7 +836,7 @@ LiquidNotice.error("这台设备没有直接跳转该设置页的入口")
                                         icon = Icons.Rounded.Refresh,
                                         contentDescription = "刷新权限状态",
                                         tint = LiquidPalette.CyanGlow,
-                                        onClick = { openAppDetails(currentApp) }
+                                        onClick = { openAppDetails(currentApp, resetCategory = false) }
                                     )
                                 }
 
@@ -1557,10 +1567,12 @@ private fun AppOpGlassItemCard(
     motionEnabled: Boolean = true,
     revealIndex: Int = 0,
     onSelectMode: (OpMode) -> Unit,
-    onOpenSystemManageFiles: () -> Unit
+    onOpenSystemManageFiles: () -> Unit,
+    onOpenVendorSettings: () -> Unit = {}
 ) {
     val haptic = LocalHapticFeedback.current
     val modes = listOf(OpMode.ALLOW, OpMode.FOREGROUND, OpMode.IGNORE, OpMode.DENY)
+    val vendorManaged = RootAppOpsRepository.isVendorManagedOp(item.opName)
     val accentColor = when (item.mode) {
         OpMode.ALLOW -> LiquidPalette.EmeraldGlow
         OpMode.FOREGROUND -> LiquidPalette.CyanGlow
@@ -1663,6 +1675,9 @@ private fun AppOpGlassItemCard(
 
             Spacer(modifier = Modifier.height(10.dp))
 
+            if (vendorManaged) {
+                VendorOpEntryRow(onOpenVendorSettings = onOpenVendorSettings)
+            } else {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -1730,57 +1745,64 @@ private fun AppOpGlassItemCard(
                     }
                 }
             }
+            }
         }
     }
 }
 
 /**
- * MIUI / 澎湃OS 特有提示：自启动、关联启动、锁屏显示这些“权限”不在 AppOps 里，
- * 由手机管家维护，AppOps 命令写不进去。与其给个点了没反应的假开关，不如直接把入口摆出来。
+ * 只在「后台与自启」分类里出现的一条窄提示：告诉我们自启动这类权限得去系统里改。
+ * 不做成大卡片，也不再每个分类都弹一遍。
  */
 @Composable
-private fun MiuiOpsNotice(
-    hazeState: HazeState,
-    onOpenAutostart: () -> Unit,
-    onOpenAppSettings: () -> Unit
-) {
-    LiquidGlassCard(
-        hazeState = hazeState,
-        shape = RoundedCornerShape(18.dp),
-        cornerRadiusDp = 18.dp,
-        blurRadius = 18.dp,
-        tintAlpha = 0.06f,
-        accentGlow = LiquidPalette.AmberGlow
+private fun MiuiOpsHintRow(onOpenAutostart: () -> Unit) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(LiquidPalette.AmberGlow.copy(alpha = 0.08f))
+            .border(1.dp, LiquidPalette.AmberGlow.copy(alpha = 0.22f), RoundedCornerShape(14.dp))
+            .padding(horizontal = 11.dp, vertical = 9.dp)
     ) {
-        Column(modifier = Modifier.padding(13.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    imageVector = Icons.Rounded.Warning,
-                    contentDescription = null,
-                    tint = LiquidPalette.AmberGlow,
-                    modifier = Modifier.size(15.dp)
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = "自启动 / 关联启动 / 锁屏显示不归 AppOps 管",
-                    color = LiquidPalette.TextPrimary,
-                    fontSize = 12.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 2
-                )
-            }
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = "这几项由系统安全中心单独维护，任何 AppOps 命令写进去都会被系统忽略，必须去系统页面里开关。",
-                color = LiquidPalette.TextMuted.copy(alpha = 0.8f),
-                fontSize = 11.sp
-            )
-            Spacer(modifier = Modifier.height(9.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                NoticeActionChip(label = "打开自启动管理", accent = LiquidPalette.AmberGlow, onClick = onOpenAutostart)
-                NoticeActionChip(label = "应用权限页", accent = LiquidPalette.CyanGlow, onClick = onOpenAppSettings)
-            }
-        }
+        Icon(
+            imageVector = Icons.Rounded.Warning,
+            contentDescription = null,
+            tint = LiquidPalette.AmberGlow,
+            modifier = Modifier.size(14.dp)
+        )
+        Spacer(modifier = Modifier.width(7.dp))
+        Text(
+            text = "自启动 / 关联启动由系统安全中心管理，AppOps 改不了",
+            color = LiquidPalette.TextMuted,
+            fontSize = 10.5.sp,
+            lineHeight = 14.sp,
+            modifier = Modifier.weight(1f)
+        )
+        Spacer(modifier = Modifier.width(6.dp))
+        NoticeActionChip(label = "去设置", accent = LiquidPalette.AmberGlow, onClick = onOpenAutostart)
+    }
+}
+
+/** 厂商自管权限（MIUI_*）的卡片底部：不摆没用的四个模式按钮，只给一个系统入口。 */
+@Composable
+private fun VendorOpEntryRow(onOpenVendorSettings: () -> Unit) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(11.dp))
+            .background(LiquidPalette.AmberGlow.copy(alpha = 0.10f))
+            .border(1.dp, LiquidPalette.AmberGlow.copy(alpha = 0.28f), RoundedCornerShape(11.dp))
+            .padding(horizontal = 10.dp, vertical = 8.dp)
+    ) {
+        Text(
+            text = "由系统安全中心维护，需在系统页面开关",
+            color = LiquidPalette.TextMuted,
+            fontSize = 10.5.sp,
+            modifier = Modifier.weight(1f)
+        )
+        NoticeActionChip(label = "去设置", accent = LiquidPalette.AmberGlow, onClick = onOpenVendorSettings)
     }
 }
 
