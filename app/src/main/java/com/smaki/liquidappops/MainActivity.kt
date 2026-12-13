@@ -1569,7 +1569,12 @@ private fun SegmentedFilter(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight()
-                        .clickable {
+                        // 这里必须关掉默认水波纹：它是矩形的，点一下就在选中项周围
+                        // 留下一块白色方块（分段控件本身是胶囊，中间那段裁不到它）
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null
+                        ) {
                             if (!selected) {
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                 onChange(index)
