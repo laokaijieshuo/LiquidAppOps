@@ -235,22 +235,32 @@ object RootAppOpsRepository {
     private const val SUPPORT_PREFS = "liquid_op_support"
     private const val SUPPORT_PREFIX = "op_support_"
     private const val SUPPORT_FINGERPRINT = "rom_fingerprint"
+    private const val SUPPORT_SCHEMA = "cache_schema"
+    /** 探测逻辑一变就 +1，旧结论自动作废，避免沿用上一版的错误判断。 */
+    private const val SUPPORT_SCHEMA_VERSION = 2
 
     private val opSupportCache = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
     private val probeMutex = kotlinx.coroutines.sync.Mutex()
     private var supportPrefs: android.content.SharedPreferences? = null
     private var supportReady = false
+    private var ownPackage: String? = null
 
     /** 在 Application / 首屏里调一次即可：载入已缓存的探测结果。 */
     fun init(context: Context) {
         if (supportReady) return
         supportReady = true
+        ownPackage = context.packageName
         val prefs = context.applicationContext.getSharedPreferences(SUPPORT_PREFS, Context.MODE_PRIVATE)
         supportPrefs = prefs
         val fingerprint = android.os.Build.FINGERPRINT ?: ""
-        if (prefs.getString(SUPPORT_FINGERPRINT, null) != fingerprint) {
-            // 系统变了，之前的结论不可信，全部作废
-            prefs.edit().clear().putString(SUPPORT_FINGERPRINT, fingerprint).apply()
+        val schema = prefs.getInt(SUPPORT_SCHEMA, 0)
+        if (prefs.getString(SUPPORT_FINGERPRINT, null) != fingerprint || schema != SUPPORT_SCHEMA_VERSION) {
+            // 系统变了、或者判断逻辑升级了：之前的结论不可信，全部作废
+            prefs.edit()
+                .clear()
+                .putString(SUPPORT_FINGERPRINT, fingerprint)
+                .putInt(SUPPORT_SCHEMA, SUPPORT_SCHEMA_VERSION)
+                .apply()
             return
         }
         prefs.all.forEach { (key, value) ->
@@ -265,14 +275,37 @@ object RootAppOpsRepository {
         supportPrefs?.edit()?.putBoolean(SUPPORT_PREFIX + opName, supported)?.apply()
     }
 
-    suspend fun probeOpSupport(packageName: String, opName: String, current: OpMode): Boolean {
+    /**
+     * 判断系统到底认不认这个 op。
+     *
+     * 关键点：`cmd appops set` 对没注册的 op **不一定报错**（MIUI 上经常静默返回 0），
+     * 所以不能只看输出，必须看「写完之后 `get` 里有没有这一条」。
+     * 探测目标故意用本应用自己，避免短时间改到用户正在看的那个应用。
+     */
+    suspend fun probeOpSupport(opName: String, presentInTarget: Boolean): Boolean {
+        if (presentInTarget) {
+            // 系统本来就会列出它，说明这个 op 是注册过的
+            rememberSupport(opName, true)
+            return true
+        }
         opSupportCache[opName]?.let { return it }
         return probeMutex.withLock {
             // 双检：并发进来的第二个调用直接拿结果，不重复探测
             opSupportCache[opName]?.let { return@withLock it }
-            val res = execRoot("cmd appops set $packageName $opName ${current.cliValue}")
-            val text = res.stdout + "\n" + res.stderr
-            val supported = !text.contains("Unknown operation", ignoreCase = true)
+            val probePackage = ownPackage ?: return@withLock true
+            val set = execRoot("cmd appops set $probePackage $opName ignore")
+            val text = set.stdout + "\n" + set.stderr
+            val supported = if (text.contains("Unknown operation", ignoreCase = true)) {
+                false
+            } else {
+                val listed = parseOpsOutput(execRoot("cmd appops get $probePackage").stdout)
+                    .containsKey(opName)
+                if (listed) {
+                    // 探测值还原，别把自己的权限改脏
+                    execRoot("cmd appops set $probePackage $opName default")
+                }
+                listed
+            }
             rememberSupport(opName, supported)
             supported
         }
@@ -434,7 +467,7 @@ object RootAppOpsRepository {
         if (isVendorRom()) {
             for (opName in vendorOps) {
                 val existing = parsedMap[opName]
-                val supported = probeOpSupport(packageName, opName, existing?.mode ?: OpMode.DEFAULT)
+                val supported = probeOpSupport(opName, presentInTarget = existing != null)
                 val (title, category) = opDict[opName] ?: (smartTranslateOp(opName) to guessCategory(opName))
                 val item = existing ?: AppOpItem(
                     opName = opName,
@@ -488,7 +521,15 @@ object RootAppOpsRepository {
         val actual = readOpsRaw(packageName)[opName]?.mode
         return when {
             actual == mode -> OpWriteResult(ok = true, detail = "已生效")
-            actual == null -> OpWriteResult(ok = true, detail = "已写入，系统未回传该条目")
+            actual == null -> {
+                // 写进去了但系统连条目都不存 —— 说明这个 op 根本没被系统接受
+                rememberSupport(opName, false)
+                OpWriteResult(
+                    ok = false,
+                    unsupported = true,
+                    detail = "系统没有保存这个权限，说明该机型并不支持它"
+                )
+            }
             else -> OpWriteResult(
                 ok = false,
                 detail = "系统没有接受写入（设置 ${mode.label}，读回 ${actual.label}）"
