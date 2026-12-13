@@ -239,10 +239,30 @@ fun LiquidGlassCard(
                 // 按卡片当前位置，从整屏模糊底图裁一块贴进来。
                 // 位置每帧都跟着卡片走，所以滚动时玻璃背后的画面是跟着动的。
                 if (blur && backdrop != null && screenW > 0 && screenH > 0) {
+                    // 底图是照片（比例和屏幕未必一致），壁纸本身是按 ContentScale.Crop
+                    // 铺满的；这里必须用同样的裁切规则，否则玻璃里的画面会比背景"窄一截"、
+                    // 和卡片边缘对不齐。
+                    val dstAspect = screenW.toFloat() / screenH.toFloat()
+                    val srcAspect = backdrop.width.toFloat() / backdrop.height.toFloat()
+                    val srcW: Int
+                    val srcH: Int
+                    val srcX: Int
+                    val srcY: Int
+                    if (srcAspect > dstAspect) {
+                        srcH = backdrop.height
+                        srcW = (srcH * dstAspect).roundToInt().coerceAtMost(backdrop.width)
+                        srcX = (backdrop.width - srcW) / 2
+                        srcY = 0
+                    } else {
+                        srcW = backdrop.width
+                        srcH = (srcW / dstAspect).roundToInt().coerceAtMost(backdrop.height)
+                        srcX = 0
+                        srcY = (backdrop.height - srcH) / 2
+                    }
                     drawImage(
                         image = backdrop,
-                        srcOffset = IntOffset.Zero,
-                        srcSize = IntSize(backdrop.width, backdrop.height),
+                        srcOffset = IntOffset(srcX, srcY),
+                        srcSize = IntSize(srcW, srcH),
                         dstOffset = IntOffset(
                             (-positionInRoot.x).roundToInt(),
                             (-positionInRoot.y).roundToInt()
