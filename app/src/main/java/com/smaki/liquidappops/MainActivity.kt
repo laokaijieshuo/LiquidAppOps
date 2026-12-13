@@ -475,8 +475,6 @@ LiquidNotice.show("未找到应用：$pkg")
                                 sheen = bgConfig.motionEnabled,
                                 // 顶栏压在滚动内容上：用深色实底代替"模糊内容"，
                                 // 否则 Haze 会从卡片下边缘漏出一条不会动的糊带
-                                blur = false,
-                                darkBase = true
                             ) {
                                 Column(
                                     modifier = Modifier
@@ -717,8 +715,6 @@ LiquidNotice.error("未获取到 Root，请在 KernelSU / Magisk 里授予本应
                             tintAlpha = 0.10f,
                             accentGlow = if (mainTab == 0) LiquidPalette.CyanGlow else LiquidPalette.EmeraldGlow,
                             sheen = bgConfig.motionEnabled,
-                            blur = false,
-                            darkBase = true,
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             NavPillTrack(
@@ -871,8 +867,6 @@ if (result.ok) LiquidNotice.success(toast) else LiquidNotice.error(toast)
                             tintAlpha = 0.13f,
                             sheen = bgConfig.motionEnabled,
                             sheenOffsetMs = 400,
-                            blur = false,
-                            darkBase = true,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .staggeredReveal(

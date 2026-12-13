@@ -70,11 +70,14 @@ fun LiquidWallpaperBackground(
     config: BackgroundConfig,
     modifier: Modifier = Modifier
 ) {
-    // 自定义照片：额外生成一张 1/10 尺寸的缩略图当作「整屏模糊底图」，
+    // 一张「整屏模糊底图」：照片走缩略+糊，内置渐变则按同样配色画一遍再糊。
     // 玻璃卡片按自己的屏幕位置从它上面裁一块贴上去。
-    val backdrop = remember(config.customBitmap) {
-        config.customBitmap?.takeIf { config.preset == WallpaperPreset.CUSTOM_IMAGE }?.let { src ->
-            LiquidBackdrop.build(src)
+    val backdrop = remember(config.customBitmap, config.preset) {
+        val photo = config.customBitmap
+        if (config.preset == WallpaperPreset.CUSTOM_IMAGE && photo != null) {
+            LiquidBackdrop.build(photo)
+        } else {
+            LiquidBackdrop.buildPreset(config.preset)
         }
     }
     Box(
