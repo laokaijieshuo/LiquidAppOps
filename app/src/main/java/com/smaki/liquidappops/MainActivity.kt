@@ -62,6 +62,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -253,13 +254,21 @@ LiquidNotice.error("图片读取失败，换一张试试")
     var isLoadingOps by remember { mutableStateOf(false) }
     var selectedCategory by remember { mutableStateOf("全部") }
 
+    // 列表滚动位置提到页面切换之外保存：返回列表时不会跳回顶部重排一遍
+    val appListState = rememberLazyListState()
+
     // 入场动画只在进入页面后的 0.9 秒内播放。之后滚动新绑定的行直接出现，
     // 不再各自起一条 alpha 动画（那会让每行都单独离屏合成，滚动时很吃帧）。
     var revealWindow by remember { mutableStateOf(true) }
     LaunchedEffect(selectedApp?.packageName) {
-        revealWindow = true
-        delay(900)
-        revealWindow = false
+        if (selectedApp != null) {
+            revealWindow = true
+            delay(900)
+            revealWindow = false
+        } else {
+            // 返回列表时不再重播入场动画：否则整屏重新淡入，看起来像又扫了一遍应用列表
+            revealWindow = false
+        }
     }
 
     LaunchedEffect(Unit) {
@@ -345,6 +354,14 @@ LiquidNotice.error("图片读取失败，换一张试试")
                             .fillMaxSize()
                             .haze(state = topBarHazeState)
                     ) {
+                        // 顶栏/底栏要"把下面的内容糊掉"，采样源必须同时包含壁纸和列表内容。
+                        // 这里再画一份壁纸只作为采样背景（不带自己的 haze），
+                        // 和外面那份完全一致，所以切页淡入淡出时看不出差别。
+                        LiquidWallpaperBackground(
+                            config = bgConfig,
+                            modifier = Modifier.fillMaxSize()
+                        )
+
                         if (mainTab == 0) {
                             val filteredApps = remember(apps, searchQuery, appFilter) {
                                 apps.filter { app ->
@@ -369,6 +386,7 @@ LiquidNotice.error("图片读取失败，换一张试试")
                                 }
                             } else {
                                 LazyColumn(
+                                    state = appListState,
                                     modifier = Modifier.fillMaxSize(),
                                     contentPadding = PaddingValues(
                                         top = statusBarPad + 208.dp,
@@ -725,6 +743,11 @@ LiquidNotice.error("未获取到 Root，请在 KernelSU / Magisk 里授予本应
                             .fillMaxSize()
                             .haze(state = topBarHazeState)
                     ) {
+                        LiquidWallpaperBackground(
+                            config = bgConfig,
+                            modifier = Modifier.fillMaxSize()
+                        )
+
                         if (isLoadingOps) {
                             val shimmer = rememberShimmerBrush()
                             Column(
