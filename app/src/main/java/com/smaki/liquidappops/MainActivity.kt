@@ -818,8 +818,8 @@ LiquidNotice.error("未获取到 Root，请在 KernelSU / Magisk 里授予本应
                                                     else -> result.detail.ifBlank { "写入失败" }
                                                 }
 if (result.ok) LiquidNotice.success(toast) else LiquidNotice.error(toast)
-                                                if (result.unsupported && !isMiuiFamily()) {
-                                                    openAppSystemSettings(context, detailApp.packageName)
+                                               if (result.unsupported) {
+                                                   openAppPermissionSettings(context, detailApp.packageName)
                                                 }
                                             }
                                         },
@@ -835,8 +835,10 @@ if (result.ok) LiquidNotice.success(toast) else LiquidNotice.error(toast)
                                             }
                                         },
                                         onOpenVendorSettings = {
-                                            if (!openMiuiAutostart(context, detailApp.packageName)) {
-                                                LiquidNotice.error("没找到系统自启动管理页，已退回应用详情")
+                                            // 点的是某个具体权限，就该去这个应用的权限页，
+                                            // 而不是一律跳"自启动管理"（那是另一码事）
+                                            if (!openAppPermissionSettings(context, detailApp.packageName)) {
+                                                LiquidNotice.error("这台设备没有可打开的应用权限页")
                                             }
                                         }
                                     )
@@ -1862,7 +1864,7 @@ private fun VendorOpEntryRow(onOpenVendorSettings: () -> Unit) {
         )
         Spacer(modifier = Modifier.width(7.dp))
         Text(
-            text = "本机型不支持修改 · 点此去系统安全中心",
+            text = "本机型不支持修改 · 点此打开该应用的权限页",
             color = LiquidPalette.AmberGlow.copy(alpha = 0.92f),
             fontSize = 11.5.sp,
             fontWeight = FontWeight.Medium,
@@ -1928,6 +1930,38 @@ private fun openMiuiAutostart(context: Context, packageName: String): Boolean {
         }
     }
     return openAppSystemSettings(context, packageName)
+}
+
+/**
+ * 打开「这个应用自己的权限管理页」。
+ *
+ * 之前所有改不了的权限都跳去「自启动管理」，那是错的：用户点的是"后台弹出界面"、
+ * "锁屏显示"这种具体权限，应该落在该应用的权限列表上，而不是另一个功能页。
+ * 顺序：MIUI 应用权限页 → 系统应用详情页（兜底，所有 Android 都有）。
+ */
+private fun openAppPermissionSettings(context: Context, packageName: String): Boolean {
+    val candidates = listOf(
+        Intent().setComponent(
+            ComponentName(
+                "com.miui.securitycenter",
+                "com.miui.permcenter.permissions.PermissionsEditorActivity"
+            )
+        ).putExtra("extra_pkgname", packageName),
+        Intent(
+            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            Uri.parse("package:$packageName")
+        )
+    )
+    for (intent in candidates) {
+        try {
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(intent)
+            return true
+        } catch (_: Exception) {
+            // 试下一个入口
+        }
+    }
+    return false
 }
 
 private fun openAppSystemSettings(context: Context, packageName: String): Boolean {
