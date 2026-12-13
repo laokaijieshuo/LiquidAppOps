@@ -14,43 +14,34 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 
 /**
- * 整屏模糊底图：由自定义壁纸一次性生成，玻璃卡片按自己的屏幕位置从上面裁一块。
+ * 整屏模糊底图：由壁纸一次性生成，玻璃卡片按自己的屏幕位置从上面裁一块。
  *
- * 为什么不直接让 Haze 实时模糊：Haze 会缓存背景快照，卡片滚动时裁切位置变了、
- * 糊的内容却没变，于是玻璃背后的画面"定住不动"、还会从卡片边缘溢出。
- * 这里改成预先算好一张糊图，每帧按卡片坐标裁 —— 位置永远跟着卡片走，
- * 也只是一次位图绘制，没有离屏模糊开销。
+ * 为什么不用 Haze：Haze 会缓存背景快照，卡片滚动时裁切位置变了、糊的内容却没变，
+ * 于是玻璃背后的画面"定住不动"，还会从卡片边缘溢出。
+ *
+ * 这里用「缩小到 1/4 → 三次可分离盒式模糊 → 放大绘制」：
+ * 三次盒式模糊已经非常接近高斯（中心极限定理），观感和 RenderEffect 的实时模糊基本一致，
+ * 而可分离实现是 O(像素) 的，一次性算完就不再花 GPU。
  */
 object LiquidBackdrop {
     var blurred: ImageBitmap? by mutableStateOf(null)
     var screenWidthPx: Int by mutableIntStateOf(0)
     var screenHeightPx: Int by mutableIntStateOf(0)
 
-    /**
-     * 先缩小到 1/5，再在小图上做几次盒式模糊。
-     *
-     * 只缩不放大会出现马赛克方块（上一版就是这个毛病），
-     * 缩完再糊一遍，放大时才是一整片柔和的雾面。
-     */
     fun build(source: Bitmap): ImageBitmap {
-        val targetW = (source.width / 5).coerceAtLeast(40)
-        val targetH = (source.height / 5).coerceAtLeast(40)
+        val scale = 4
+        val targetW = (source.width / scale).coerceAtLeast(60)
+        val targetH = (source.height / scale).coerceAtLeast(60)
         val small = Bitmap.createScaledBitmap(source, targetW, targetH, true)
-        var current = small
-        repeat(2) {
-            current = boxBlur(current, radius = 3)
-        }
-        return current.asImageBitmap()
+        // 小图上半径 5 × 四次模糊，放大到全屏后约等于 60~70px 的模糊半径，
+        // 和 Haze 24dp（本地约 66px）观感接近。
+        return gaussianLikeBlur(small, radius = 5, passes = 4).asImageBitmap()
     }
 
-    /**
-     * 内置渐变壁纸也要有一张「模糊底图」，否则顶栏/卡片在渐变主题下会退化成纯色块。
-     * 直接把同样的渐变 + 光斑按小尺寸画一遍再糊一次，开销可以忽略。
-     */
     fun buildPreset(preset: com.smaki.liquidappops.data.WallpaperPreset): ImageBitmap {
-        val w = 120
-        val h = 240
-        val (bg, orb1, orb2, orb3) = when (preset) {
+        val w = 135
+        val h = 270
+        val palette = when (preset) {
             com.smaki.liquidappops.data.WallpaperPreset.SAKURA_NEON ->
                 PresetPalette(intArrayOf(0xFF1A0718.toInt(), 0xFF2B0E2E.toInt(), 0xFF140B24.toInt()), 0xFFF472B6.toInt(), 0xFFA855F7.toInt(), 0xFF38BDF8.toInt())
             com.smaki.liquidappops.data.WallpaperPreset.SUNSET_AMBER ->
@@ -60,6 +51,7 @@ object LiquidBackdrop {
             else ->
                 PresetPalette(intArrayOf(0xFF04050A.toInt(), 0xFF080B14.toInt(), 0xFF0B1020.toInt()), 0xFF4CC9F0.toInt(), 0xFFB07CF6.toInt(), 0xFF7C8CF8.toInt())
         }
+        val bg = palette.bg
 
         val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
@@ -83,9 +75,9 @@ object LiquidBackdrop {
             canvas.drawCircle(cx, cy, radius, paint)
         }
 
-        orb(w * 0.24f, h * 0.18f, w * 0.78f, orb1, 108)
-        orb(w * 0.80f, h * 0.46f, w * 0.82f, orb2, 96)
-        orb(w * 0.32f, h * 0.82f, w * 0.74f, orb3, 66)
+        orb(w * 0.24f, h * 0.18f, w * 0.78f, palette.orb1, 108)
+        orb(w * 0.80f, h * 0.46f, w * 0.82f, palette.orb2, 96)
+        orb(w * 0.32f, h * 0.82f, w * 0.74f, palette.orb3, 66)
 
         paint.shader = RadialGradient(
             w * 0.5f, h * 0.42f, w * 1.05f,
@@ -95,48 +87,80 @@ object LiquidBackdrop {
         )
         canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), paint)
 
-        return boxBlur(boxBlur(bitmap, radius = 2), radius = 2).asImageBitmap()
+        return gaussianLikeBlur(bitmap, radius = 3, passes = 3).asImageBitmap()
     }
 
-    private data class PresetPalette(
-        val bg: IntArray,
-        val orb1: Int,
-        val orb2: Int,
-        val orb3: Int
-    )
+    private data class PresetPalette(val bg: IntArray, val orb1: Int, val orb2: Int, val orb3: Int)
 
-    private fun boxBlur(source: Bitmap, radius: Int): Bitmap {
+    /** 可分离盒式模糊：横一遍、竖一遍，重复几次就非常接近高斯。 */
+    private fun gaussianLikeBlur(source: Bitmap, radius: Int, passes: Int): Bitmap {
         val w = source.width
         val h = source.height
-        val input = IntArray(w * h)
-        source.getPixels(input, 0, w, 0, 0, w, h)
-        val output = IntArray(w * h)
+        var pixels = IntArray(w * h)
+        source.getPixels(pixels, 0, w, 0, 0, w, h)
+        repeat(passes) {
+            pixels = blurHorizontal(pixels, w, h, radius)
+            pixels = blurVertical(pixels, w, h, radius)
+        }
+        val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        out.setPixels(pixels, 0, w, 0, 0, w, h)
+        return out
+    }
+
+    private fun blurHorizontal(src: IntArray, w: Int, h: Int, r: Int): IntArray {
+        val dst = IntArray(w * h)
+        val div = 2 * r + 1
         for (y in 0 until h) {
+            val row = y * w
+            var sa = 0
+            var sr = 0
+            var sg = 0
+            var sb = 0
+            for (k in -r..r) {
+                val p = src[row + k.coerceIn(0, w - 1)]
+                sa += (p ushr 24) and 0xFF
+                sr += (p ushr 16) and 0xFF
+                sg += (p ushr 8) and 0xFF
+                sb += p and 0xFF
+            }
             for (x in 0 until w) {
-                var a = 0
-                var r = 0
-                var g = 0
-                var b = 0
-                var count = 0
-                for (dy in -radius..radius) {
-                    val yy = (y + dy).coerceIn(0, h - 1)
-                    val rowOffset = yy * w
-                    for (dx in -radius..radius) {
-                        val xx = (x + dx).coerceIn(0, w - 1)
-                        val pixel = input[rowOffset + xx]
-                        a += (pixel ushr 24) and 0xFF
-                        r += (pixel ushr 16) and 0xFF
-                        g += (pixel ushr 8) and 0xFF
-                        b += pixel and 0xFF
-                        count++
-                    }
-                }
-                output[y * w + x] =
-                    ((a / count) shl 24) or ((r / count) shl 16) or ((g / count) shl 8) or (b / count)
+                dst[row + x] = ((sa / div) shl 24) or ((sr / div) shl 16) or ((sg / div) shl 8) or (sb / div)
+                val outPx = src[row + (x - r).coerceIn(0, w - 1)]
+                val inPx = src[row + (x + r + 1).coerceIn(0, w - 1)]
+                sa += ((inPx ushr 24) and 0xFF) - ((outPx ushr 24) and 0xFF)
+                sr += ((inPx ushr 16) and 0xFF) - ((outPx ushr 16) and 0xFF)
+                sg += ((inPx ushr 8) and 0xFF) - ((outPx ushr 8) and 0xFF)
+                sb += (inPx and 0xFF) - (outPx and 0xFF)
             }
         }
-        val result = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-        result.setPixels(output, 0, w, 0, 0, w, h)
-        return result
+        return dst
+    }
+
+    private fun blurVertical(src: IntArray, w: Int, h: Int, r: Int): IntArray {
+        val dst = IntArray(w * h)
+        val div = 2 * r + 1
+        for (x in 0 until w) {
+            var sa = 0
+            var sr = 0
+            var sg = 0
+            var sb = 0
+            for (k in -r..r) {
+                val p = src[k.coerceIn(0, h - 1) * w + x]
+                sa += (p ushr 24) and 0xFF
+                sr += (p ushr 16) and 0xFF
+                sg += (p ushr 8) and 0xFF
+                sb += p and 0xFF
+            }
+            for (y in 0 until h) {
+                dst[y * w + x] = ((sa / div) shl 24) or ((sr / div) shl 16) or ((sg / div) shl 8) or (sb / div)
+                val outPx = src[(y - r).coerceIn(0, h - 1) * w + x]
+                val inPx = src[(y + r + 1).coerceIn(0, h - 1) * w + x]
+                sa += ((inPx ushr 24) and 0xFF) - ((outPx ushr 24) and 0xFF)
+                sr += ((inPx ushr 16) and 0xFF) - ((outPx ushr 16) and 0xFF)
+                sg += ((inPx ushr 8) and 0xFF) - ((outPx ushr 8) and 0xFF)
+                sb += (inPx and 0xFF) - (outPx and 0xFF)
+            }
+        }
+        return dst
     }
 }
