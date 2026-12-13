@@ -188,6 +188,10 @@ fun LiquidGlassCard(
             .clip(shape)
             .hazeChild(
                 state = hazeState,
+                // 必须把圆角 shape 交给 Haze：它自己会按这个形状裁剪模糊层。
+                // 只靠外层 Modifier.clip() 时，Haze 的离屏渲染层在某些机型上会漏出一个
+                // 直角矩形（就是那块“液态玻璃背后的实色块”）。
+                shape = shape,
                 style = HazeStyle(
                     tint = Color.White.copy(alpha = 0.05f),
                     blurRadius = blurRadius,

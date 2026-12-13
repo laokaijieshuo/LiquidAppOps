@@ -133,6 +133,8 @@ import com.smaki.liquidappops.ui.monitor.BehaviorMonitorScrollContent
 import com.smaki.liquidappops.ui.monitor.BehaviorMonitorTopConsole
 import com.smaki.liquidappops.ui.theme.LiquidGlassCard
 import com.smaki.liquidappops.ui.theme.LiquidMotion
+import com.smaki.liquidappops.ui.theme.LiquidNotice
+import com.smaki.liquidappops.ui.theme.LiquidNoticeHost
 import com.smaki.liquidappops.ui.theme.LiquidPalette
 import com.smaki.liquidappops.ui.theme.LiquidSkeletonCard
 import com.smaki.liquidappops.ui.theme.LiquidWallpaperBackground
@@ -190,9 +192,9 @@ fun LiquidAppOpsScreen() {
                         preset = WallpaperPreset.CUSTOM_IMAGE,
                         customBitmap = bmp
                     )
-                    Toast.makeText(context, "已更换自定义相册壁纸", Toast.LENGTH_SHORT).show()
+LiquidNotice.success("已更换自定义相册壁纸")
                 } else {
-                    Toast.makeText(context, "图片读取失败，请换一张重试", Toast.LENGTH_SHORT).show()
+LiquidNotice.error("图片读取失败，换一张试试")
                 }
             }
         }
@@ -301,7 +303,7 @@ fun LiquidAppOpsScreen() {
                                 Column(
                                     modifier = Modifier
                                         .fillMaxSize()
-                                        .padding(top = statusBarPad + 176.dp, start = 16.dp, end = 16.dp),
+                                        .padding(top = statusBarPad + 208.dp, start = 16.dp, end = 16.dp),
                                     verticalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
                                     repeat(6) {
@@ -312,7 +314,7 @@ fun LiquidAppOpsScreen() {
                                 LazyColumn(
                                     modifier = Modifier.fillMaxSize(),
                                     contentPadding = PaddingValues(
-                                        top = statusBarPad + 176.dp,
+                                        top = statusBarPad + 208.dp,
                                         bottom = navBarPad + 94.dp,
                                         start = 16.dp,
                                         end = 16.dp
@@ -349,7 +351,7 @@ fun LiquidAppOpsScreen() {
                                     if (target != null) {
                                         openAppDetails(target)
                                     } else {
-                                        Toast.makeText(context, "未找到应用: $pkg", Toast.LENGTH_SHORT).show()
+LiquidNotice.show("未找到应用：$pkg")
                                     }
                                 }
                             )
@@ -376,6 +378,7 @@ fun LiquidAppOpsScreen() {
                                 hazeState = topBarHazeState,
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .height(188.dp)
                                     .staggeredReveal(
                                         index = 0,
                                         enabled = bgConfig.motionEnabled,
@@ -388,7 +391,11 @@ fun LiquidAppOpsScreen() {
                                 tintAlpha = 0.12f,
                                 sheen = bgConfig.motionEnabled
                             ) {
-                                Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 13.dp)) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(horizontal = 14.dp, vertical = 16.dp)
+                                ) {
                                     val animatedCount by animateIntAsState(
                                         targetValue = filteredCount,
                                         animationSpec = tween(460, easing = FastOutSlowInEasing),
@@ -478,9 +485,9 @@ fun LiquidAppOpsScreen() {
                                                         val ok = RootAppOpsRepository.checkRootAvailable()
                                                         hasRoot = ok
                                                         if (ok) {
-                                                            Toast.makeText(context, "ROOT 权限已连接", Toast.LENGTH_SHORT).show()
+LiquidNotice.success("ROOT 权限已连接")
                                                         } else {
-                                                            Toast.makeText(context, "未获取到 Root，请在 KernelSU 管理器中授予本应用权限", Toast.LENGTH_LONG).show()
+LiquidNotice.error("未获取到 Root，请在 KernelSU / Magisk 里授予本应用权限")
                                                         }
                                                     }
                                                 }
@@ -504,7 +511,7 @@ fun LiquidAppOpsScreen() {
                                         }
                                     }
 
-                                    Spacer(modifier = Modifier.height(11.dp))
+                                    Spacer(modifier = Modifier.weight(1f))
 
                                     val searchBorder by animateColorAsState(
                                         targetValue = if (searchFocused) {
@@ -691,7 +698,7 @@ fun LiquidAppOpsScreen() {
                                             hazeState = bgHazeState,
                                             onOpenAutostart = {
                                                 if (!openMiuiAutostart(context, currentApp.packageName)) {
-                                                    Toast.makeText(context, "没有找到系统自启动管理页", Toast.LENGTH_SHORT).show()
+LiquidNotice.error("没找到系统自启动管理页，已退回应用详情")
                                                 }
                                             },
                                             onOpenAppSettings = {
@@ -725,7 +732,7 @@ fun LiquidAppOpsScreen() {
                                                     result.unsupported -> "该机型不支持此 AppOp，已为你打开系统权限页"
                                                     else -> result.detail.ifBlank { "写入失败" }
                                                 }
-                                                Toast.makeText(context, toast, Toast.LENGTH_LONG).show()
+if (result.ok) LiquidNotice.success(toast) else LiquidNotice.error(toast)
                                                 if (result.unsupported && !isMiuiFamily()) {
                                                     openAppSystemSettings(context, currentApp.packageName)
                                                 }
@@ -739,7 +746,7 @@ fun LiquidAppOpsScreen() {
                                                 )
                                                 context.startActivity(intent)
                                             } catch (_: Exception) {
-                                                Toast.makeText(context, "无法直接跳转系统设置页", Toast.LENGTH_SHORT).show()
+LiquidNotice.error("这台设备没有直接跳转该设置页的入口")
                                             }
                                         }
                                     )
@@ -850,7 +857,7 @@ fun LiquidAppOpsScreen() {
                                         .clickable {
                                             scope.launch {
                                                 val count = RootAppOpsRepository.applyPrivacyHardeningPreset(currentApp.packageName)
-                                                Toast.makeText(context, "已忽略 $count 项高敏后台与剪贴板权限", Toast.LENGTH_SHORT).show()
+LiquidNotice.success("已忽略 $count 项高敏后台与剪贴板权限")
                                                 appOpsList = RootAppOpsRepository.getAppOpsForPackage(currentApp.packageName)
                                             }
                                         }
@@ -1130,6 +1137,12 @@ fun LiquidAppOpsScreen() {
                 }
             }
         }
+
+        // 应用内浮层提示（替代系统 Toast），浮在导航栏之上
+        LiquidNoticeHost(
+            modifier = Modifier.align(Alignment.BottomCenter),
+            bottomPadding = navBarPad + 88.dp
+        )
     }
 }
 

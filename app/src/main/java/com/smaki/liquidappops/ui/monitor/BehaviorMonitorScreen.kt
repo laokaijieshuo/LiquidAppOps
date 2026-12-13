@@ -75,6 +75,7 @@ import com.smaki.liquidappops.model.MonitorEventType
 import com.smaki.liquidappops.model.NetworkSocketRecord
 import com.smaki.liquidappops.service.BehaviorMonitorService
 import com.smaki.liquidappops.ui.theme.LiquidGlassCard
+import com.smaki.liquidappops.ui.theme.LiquidNotice
 import com.smaki.liquidappops.ui.theme.LiquidPalette
 import com.smaki.liquidappops.ui.theme.liquidPress
 import com.smaki.liquidappops.ui.theme.staggeredReveal
@@ -283,7 +284,7 @@ fun BehaviorMonitorTopConsole(
     ) { _ ->
         BehaviorMonitorService.start(context)
         bgServiceEnabled = true
-        Toast.makeText(context, "已启动后台持续行为监测服务", Toast.LENGTH_SHORT).show()
+LiquidNotice.success("已启动后台持续行为监测服务")
     }
 
     val csvExportLauncher = rememberLauncherForActivityResult(
@@ -292,7 +293,7 @@ fun BehaviorMonitorTopConsole(
         if (uri != null) {
             scope.launch {
                 val count = BehaviorMonitorRepository.exportCsvToUri(context, uri)
-                Toast.makeText(context, "已导出 $count 条审计日志至 CSV", Toast.LENGTH_SHORT).show()
+LiquidNotice.success("已导出 $count 条审计日志至 CSV")
             }
         }
     }
@@ -402,7 +403,7 @@ fun BehaviorMonitorTopConsole(
                             .clickable {
                                 scope.launch {
                                     val added = BehaviorMonitorRepository.runFullProbeScan(context, apps, true)
-                                    Toast.makeText(context, "探针扫描完成，新增 $added 条记录", Toast.LENGTH_SHORT).show()
+LiquidNotice.success("探针扫描完成，新增 $added 条记录")
                                 }
                             }
                     ) {
@@ -464,12 +465,12 @@ fun BehaviorMonitorTopConsole(
                                 } else {
                                     BehaviorMonitorService.start(context)
                                     bgServiceEnabled = true
-                                    Toast.makeText(context, "已开启后台持续监测", Toast.LENGTH_SHORT).show()
+LiquidNotice.success("已开启后台持续监测")
                                 }
                             } else {
                                 BehaviorMonitorService.stop(context)
                                 bgServiceEnabled = false
-                                Toast.makeText(context, "已停止后台监测服务", Toast.LENGTH_SHORT).show()
+LiquidNotice.show("已停止后台监测服务")
                             }
                         },
                         colors = SwitchDefaults.colors(
@@ -540,7 +541,7 @@ fun BehaviorMonitorTopConsole(
                                 .clickable {
                                     scope.launch {
                                         BehaviorMonitorRepository.clearPersistedLogs(context)
-                                        Toast.makeText(context, "已清空本地审计记录", Toast.LENGTH_SHORT).show()
+LiquidNotice.show("已清空本地审计记录")
                                     }
                                 }
                                 .padding(horizontal = 9.dp, vertical = 4.dp)
