@@ -754,8 +754,18 @@ LiquidNotice.error("未获取到 Root，请在 KernelSU / Magisk 里授予本应
                 LaunchedEffect(categories) {
                     if (selectedCategory !in categories) selectedCategory = "全部"
                 }
-                val visibleOps = remember(appOpsList, selectedCategory) {
-                    if (selectedCategory == "全部") appOpsList else appOpsList.filter { it.category == selectedCategory }
+                // 系统不认的权限（自启动/关联启动这类）不再一条条列出来 ——
+                // 它们点了也改不了，只会干扰阅读。统一收进列表顶部的一个大按钮，
+                // 点了直接去这个应用的系统详情页。
+                val systemManagedOps = remember(appOpsList) {
+                    appOpsList.filter { it.vendorManaged }
+                }
+                val editableOps = remember(appOpsList) {
+                    appOpsList.filter { !it.vendorManaged }
+                }
+                val visibleOps = remember(editableOps, selectedCategory) {
+                    if (selectedCategory == "全部") editableOps
+                    else editableOps.filter { it.category == selectedCategory }
                 }
 
                 Box(modifier = Modifier.fillMaxSize()) {
@@ -792,6 +802,20 @@ LiquidNotice.error("未获取到 Root，请在 KernelSU / Magisk 里授予本应
                                 ),
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
+                                if (systemManagedOps.isNotEmpty()) {
+                                    item(key = "system_managed_entry") {
+                                        SystemManagedEntryRow(
+                                            hazeState = bgHazeState,
+                                            count = systemManagedOps.size,
+                                            motionEnabled = bgConfig.motionEnabled && revealWindow,
+                                            onClick = {
+                                                if (!openAppSystemSettings(context, detailApp.packageName)) {
+                                                    LiquidNotice.error("这台设备没有可打开的应用详情页")
+                                                }
+                                            }
+                                        )
+                                    }
+                                }
                                 itemsIndexed(
                                     items = visibleOps,
                                     key = { _, op -> op.opName }
@@ -819,7 +843,7 @@ LiquidNotice.error("未获取到 Root，请在 KernelSU / Magisk 里授予本应
                                                 }
 if (result.ok) LiquidNotice.success(toast) else LiquidNotice.error(toast)
                                                if (result.unsupported) {
-                                                   openAppPermissionSettings(context, detailApp.packageName)
+                                                   openAppSystemSettings(context, detailApp.packageName)
                                                 }
                                             }
                                         },
@@ -837,7 +861,7 @@ if (result.ok) LiquidNotice.success(toast) else LiquidNotice.error(toast)
                                         onOpenVendorSettings = {
                                             // 点的是某个具体权限，就该去这个应用的权限页，
                                             // 而不是一律跳"自启动管理"（那是另一码事）
-                                            if (!openAppPermissionSettings(context, detailApp.packageName)) {
+                                            if (!openAppSystemSettings(context, detailApp.packageName)) {
                                                 LiquidNotice.error("这台设备没有可打开的应用权限页")
                                             }
                                         }
@@ -1973,5 +1997,71 @@ private fun openAppSystemSettings(context: Context, packageName: String): Boolea
         true
     } catch (_: Exception) {
         false
+    }
+}
+
+/** 列表顶部的大按钮：把系统不认的那几项权限收起来，统一点进应用详情页。 */
+@Composable
+private fun SystemManagedEntryRow(
+    hazeState: HazeState,
+    count: Int,
+    motionEnabled: Boolean,
+    onClick: () -> Unit
+) {
+    LiquidGlassCard(
+        hazeState = hazeState,
+        shape = RoundedCornerShape(18.dp),
+        cornerRadiusDp = 18.dp,
+        blurRadius = 18.dp,
+        tintAlpha = 0.08f,
+        accentGlow = LiquidPalette.AmberGlow,
+        modifier = Modifier
+            .fillMaxWidth()
+            .staggeredReveal(index = 0, enabled = motionEnabled)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .liquidPress(scaleDown = 0.985f, onClick = onClick)
+                .padding(horizontal = 14.dp, vertical = 14.dp)
+        ) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(RoundedCornerShape(11.dp))
+                    .background(LiquidPalette.AmberGlow.copy(alpha = 0.16f))
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Warning,
+                    contentDescription = null,
+                    tint = LiquidPalette.AmberGlow,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+            Spacer(modifier = Modifier.width(11.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "$count 项权限由系统管理",
+                    color = LiquidPalette.TextPrimary,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1
+                )
+                Text(
+                    text = "自启动 / 关联启动 / 锁屏显示等，需在系统里修改 · 点此打开应用详情",
+                    color = LiquidPalette.TextMuted.copy(alpha = 0.65f),
+                    fontSize = 10.5.sp,
+                    maxLines = 2
+                )
+            }
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                contentDescription = null,
+                tint = LiquidPalette.AmberGlow.copy(alpha = 0.7f),
+                modifier = Modifier.size(18.dp)
+            )
+        }
     }
 }
