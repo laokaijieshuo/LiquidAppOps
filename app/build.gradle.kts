@@ -12,13 +12,18 @@ android {
         applicationId = "com.smaki.liquidappops"
         minSdk = 31
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0.0-LiquidGlass"
+        versionCode = 2
+        versionName = "1.1.0-LiquidGlass"
     }
 
     buildTypes {
+        debug {
+            isMinifyEnabled = false
+        }
         release {
             isMinifyEnabled = false
+            // 侧载自用：直接用调试密钥签名，保证能覆盖安装并保持升级连续性
+            signingConfig = signingConfigs.getByName("debug")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -37,6 +42,12 @@ android {
 
     buildFeatures {
         compose = true
+    }
+
+    lint {
+        // 侧载自用构建，跳过 release 的 lint 分析（离线环境也拿不到 lint 依赖）
+        checkReleaseBuilds = false
+        abortOnError = false
     }
 }
 

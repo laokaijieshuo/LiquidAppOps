@@ -21,7 +21,8 @@ data class BackgroundConfig(
     val preset: WallpaperPreset = WallpaperPreset.AURORA_CYAN,
     val dimAlpha: Float = 0.28f,
     val blurStrengthDp: Float = 24f,
-    val customBitmap: Bitmap? = null
+    val customBitmap: Bitmap? = null,
+    val motionEnabled: Boolean = true
 )
 
 object BackgroundPreferences {
@@ -29,6 +30,7 @@ object BackgroundPreferences {
     private const val KEY_PRESET = "preset_id"
     private const val KEY_DIM = "dim_alpha"
     private const val KEY_BLUR = "blur_dp"
+    private const val KEY_MOTION = "motion_enabled"
     private const val BG_FILENAME = "custom_wallpaper.jpg"
 
     fun loadConfig(context: Context): BackgroundConfig {
@@ -38,6 +40,7 @@ object BackgroundPreferences {
         val dim = sp.getFloat(KEY_DIM, 0.28f).coerceIn(0f, 0.75f)
         val blur = sp.getFloat(KEY_BLUR, 24f).coerceIn(8f, 40f)
         val bmp = loadCustomBitmap(context)
+        val motion = sp.getBoolean(KEY_MOTION, true)
         val effectivePreset = if (preset == WallpaperPreset.CUSTOM_IMAGE && bmp == null) {
             WallpaperPreset.AURORA_CYAN
         } else {
@@ -47,7 +50,8 @@ object BackgroundPreferences {
             preset = effectivePreset,
             dimAlpha = dim,
             blurStrengthDp = blur,
-            customBitmap = bmp
+            customBitmap = bmp,
+            motionEnabled = motion
         )
     }
 
@@ -69,6 +73,13 @@ object BackgroundPreferences {
         context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
             .edit()
             .putFloat(KEY_BLUR, blurDp.coerceIn(8f, 40f))
+            .apply()
+    }
+
+    fun saveMotionEnabled(context: Context, enabled: Boolean) {
+        context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_MOTION, enabled)
             .apply()
     }
 

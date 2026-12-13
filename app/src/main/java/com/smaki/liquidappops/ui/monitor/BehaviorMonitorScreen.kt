@@ -76,6 +76,8 @@ import com.smaki.liquidappops.model.NetworkSocketRecord
 import com.smaki.liquidappops.service.BehaviorMonitorService
 import com.smaki.liquidappops.ui.theme.LiquidGlassCard
 import com.smaki.liquidappops.ui.theme.LiquidPalette
+import com.smaki.liquidappops.ui.theme.liquidPress
+import com.smaki.liquidappops.ui.theme.staggeredReveal
 import dev.chrisbanes.haze.HazeState
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -161,11 +163,12 @@ fun BehaviorMonitorScrollContent(
                     ),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    items(filteredEvents, key = { it.id }) { ev ->
+                    itemsIndexed(filteredEvents, key = { _, ev -> ev.id }) { index, ev ->
                         TimelineEventGlassCard(
                             hazeState = bgHazeState,
                             blurRadiusDp = blurRadiusDp,
                             event = ev,
+                            revealIndex = index,
                             onClick = { onJumpToApp(ev.packageName) }
                         )
                     }
@@ -197,6 +200,7 @@ fun BehaviorMonitorScrollContent(
                             hazeState = bgHazeState,
                             blurRadiusDp = blurRadiusDp,
                             rank = idx + 1,
+                            revealIndex = idx,
                             stat = stat,
                             onClick = { onJumpToApp(stat.packageName) }
                         )
@@ -228,11 +232,15 @@ fun BehaviorMonitorScrollContent(
                     ),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    items(visibleSockets, key = { "${it.uid}_${it.remoteAddress}_${it.remotePort}" }) { sock ->
+                    itemsIndexed(
+                        visibleSockets,
+                        key = { _, sock -> "${sock.uid}_${sock.remoteAddress}_${sock.remotePort}" }
+                    ) { index, sock ->
                         NetworkSocketGlassCard(
                             hazeState = bgHazeState,
                             blurRadiusDp = blurRadiusDp,
                             socket = sock,
+                            revealIndex = index,
                             onClick = { onJumpToApp(sock.packageName) }
                         )
                     }
@@ -658,6 +666,7 @@ private fun TimelineEventGlassCard(
     hazeState: HazeState,
     blurRadiusDp: Dp,
     event: BehaviorEvent,
+    revealIndex: Int = 0,
     onClick: () -> Unit
 ) {
     val accent = when (event.eventType) {
@@ -675,7 +684,8 @@ private fun TimelineEventGlassCard(
         accentGlow = accent,
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .staggeredReveal(index = revealIndex)
+            .liquidPress(onClick = onClick)
     ) {
         Column(modifier = Modifier.padding(13.dp)) {
             Row(
@@ -759,6 +769,7 @@ private fun OffenderRankGlassCard(
     hazeState: HazeState,
     blurRadiusDp: Dp,
     rank: Int,
+    revealIndex: Int = 0,
     stat: AppOffenderStat,
     onClick: () -> Unit
 ) {
@@ -778,7 +789,8 @@ private fun OffenderRankGlassCard(
         accentGlow = rankColor,
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .staggeredReveal(index = revealIndex)
+            .liquidPress(onClick = onClick)
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
             Row(
@@ -876,6 +888,7 @@ private fun NetworkSocketGlassCard(
     hazeState: HazeState,
     blurRadiusDp: Dp,
     socket: NetworkSocketRecord,
+    revealIndex: Int = 0,
     onClick: () -> Unit
 ) {
     LiquidGlassCard(
@@ -887,7 +900,8 @@ private fun NetworkSocketGlassCard(
         accentGlow = LiquidPalette.IndigoGlow,
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .staggeredReveal(index = revealIndex)
+            .liquidPress(onClick = onClick)
     ) {
         Column(modifier = Modifier.padding(13.dp)) {
             Row(

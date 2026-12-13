@@ -14,16 +14,29 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateIntAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -36,6 +49,7 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -43,6 +57,7 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -80,11 +95,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -102,8 +127,13 @@ import com.smaki.liquidappops.service.BehaviorMonitorService
 import com.smaki.liquidappops.ui.monitor.BehaviorMonitorScrollContent
 import com.smaki.liquidappops.ui.monitor.BehaviorMonitorTopConsole
 import com.smaki.liquidappops.ui.theme.LiquidGlassCard
+import com.smaki.liquidappops.ui.theme.LiquidMotion
 import com.smaki.liquidappops.ui.theme.LiquidPalette
+import com.smaki.liquidappops.ui.theme.LiquidSkeletonCard
 import com.smaki.liquidappops.ui.theme.LiquidWallpaperBackground
+import com.smaki.liquidappops.ui.theme.liquidPress
+import com.smaki.liquidappops.ui.theme.rememberShimmerBrush
+import com.smaki.liquidappops.ui.theme.staggeredReveal
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.haze
 import kotlinx.coroutines.launch
@@ -111,7 +141,6 @@ import kotlinx.coroutines.launch
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableHighRefreshRate()
         enableEdgeToEdge()
         setContent {
             MaterialTheme(
@@ -126,68 +155,6 @@ class MainActivity : ComponentActivity() {
                     LiquidAppOpsScreen()
                 }
             }
-        }
-    }
-
-    /**
-     * 主动向系统显示调度器申请当前分辨率下的最高刷新率（120Hz / 144Hz），
-     * 并同时通过 Surface.setFrameRate 穿透 Android 13 / MIUI 14 的 60Hz 限频。
-     */
-    @Suppress("DEPRECATION")
-    private fun enableHighRefreshRate() {
-        try {
-            val currentDisplay = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
-                display
-            } else {
-                windowManager.defaultDisplay
-            } ?: return
-
-            val activeMode = currentDisplay.mode
-            val bestMode = currentDisplay.supportedModes
-                .filter { it.physicalWidth == activeMode.physicalWidth && it.physicalHeight == activeMode.physicalHeight }
-                .maxByOrNull { it.refreshRate }
-
-            val targetHz = bestMode?.refreshRate ?: 144f
-            val params = window.attributes
-            if (bestMode != null) {
-                params.preferredDisplayModeId = bestMode.modeId
-                params.preferredRefreshRate = bestMode.refreshRate
-            } else {
-                params.preferredRefreshRate = 144f
-            }
-            window.attributes = params
-
-            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
-                window.decorView.post {
-                    try {
-                        val surfaceControl = window.decorView.rootSurfaceControl
-                        // 反射或 Surface 帧率提示，告知 SurfaceFlinger 本窗口需要恒定最高刷
-                        val surfaceField = window.decorView.viewRootImplClassSurface()
-                        if (surfaceField != null && surfaceField.isValid) {
-                            surfaceField.setFrameRate(
-                                targetHz,
-                                android.view.Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE,
-                                android.view.Surface.CHANGE_FRAME_RATE_ALWAYS
-                            )
-                        }
-                        surfaceControl?.let { }
-                    } catch (_: Throwable) {
-                    }
-                }
-            }
-        } catch (_: Throwable) {
-        }
-    }
-
-    private fun android.view.View.viewRootImplClassSurface(): android.view.Surface? {
-        return try {
-            val getViewRootImpl = android.view.View::class.java.getMethod("getViewRootImpl")
-            val viewRootImpl = getViewRootImpl.invoke(this) ?: return null
-            val mSurfaceField = viewRootImpl.javaClass.getDeclaredField("mSurface")
-            mSurfaceField.isAccessible = true
-            mSurfaceField.get(viewRootImpl) as? android.view.Surface
-        } catch (_: Throwable) {
-            null
         }
     }
 }
@@ -230,6 +197,7 @@ fun LiquidAppOpsScreen() {
     var apps by remember { mutableStateOf<List<AppInfoItem>>(emptyList()) }
     var isLoadingApps by remember { mutableStateOf(true) }
     var searchQuery by remember { mutableStateOf("") }
+    var searchFocused by remember { mutableStateOf(false) }
     var showSystemApps by remember { mutableStateOf(false) }
 
     var selectedApp by remember { mutableStateOf<AppInfoItem?>(null) }
@@ -277,7 +245,25 @@ fun LiquidAppOpsScreen() {
     Box(modifier = Modifier.fillMaxSize()) {
         AnimatedContent(
             targetState = selectedApp,
-            transitionSpec = { fadeIn() togetherWith fadeOut() },
+            transitionSpec = {
+                val enteringDetail = targetState != null
+                if (enteringDetail) {
+                    (slideInHorizontally(
+                        animationSpec = spring(
+                            dampingRatio = 0.84f,
+                            stiffness = Spring.StiffnessMediumLow
+                        ),
+                        initialOffsetX = { it / 12 }
+                    ) + fadeIn(tween(220))) togetherWith
+                        (fadeOut(tween(150)) + scaleOut(targetScale = 0.94f, animationSpec = tween(220)))
+                } else {
+                    (fadeIn(tween(220)) + scaleIn(initialScale = 0.94f, animationSpec = tween(220))) togetherWith
+                        (slideOutHorizontally(
+                            animationSpec = tween(210, easing = FastOutSlowInEasing),
+                            targetOffsetX = { it / 12 }
+                        ) + fadeOut(tween(150)))
+                }
+            },
             label = "screen_switch"
         ) { currentApp ->
             if (currentApp == null) {
@@ -306,8 +292,16 @@ fun LiquidAppOpsScreen() {
                             }
 
                             if (isLoadingApps) {
-                                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                    CircularProgressIndicator(color = LiquidPalette.CyanGlow)
+                                val shimmer = rememberShimmerBrush()
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(top = statusBarPad + 208.dp, start = 16.dp, end = 16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    repeat(6) {
+                                        LiquidSkeletonCard(brush = shimmer)
+                                    }
                                 }
                             } else {
                                 LazyColumn(
@@ -320,11 +314,16 @@ fun LiquidAppOpsScreen() {
                                     ),
                                     verticalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
-                                    items(filteredApps, key = { it.packageName }) { app ->
+                                    itemsIndexed(
+                                        items = filteredApps,
+                                        key = { _, app -> app.packageName }
+                                    ) { index, app ->
                                         AppItemGlassRow(
                                             hazeState = bgHazeState,
                                             blurRadiusDp = dynamicBlurDp,
                                             app = app,
+                                            motionEnabled = bgConfig.motionEnabled,
+                                            revealIndex = index,
                                             onClick = { openAppDetails(app) }
                                         )
                                     }
@@ -370,11 +369,19 @@ fun LiquidAppOpsScreen() {
                         ) {
                             LiquidGlassCard(
                                 hazeState = topBarHazeState,
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .staggeredReveal(
+                                        index = 0,
+                                        enabled = bgConfig.motionEnabled,
+                                        distanceDp = -14f,
+                                        durationMs = 480
+                                    ),
                                 shape = RoundedCornerShape(26.dp),
                                 cornerRadiusDp = 26.dp,
                                 blurRadius = (bgConfig.blurStrengthDp + 4f).dp,
-                                tintAlpha = 0.12f
+                                tintAlpha = 0.12f,
+                                sheen = bgConfig.motionEnabled
                             ) {
                                 Column(modifier = Modifier.padding(16.dp)) {
                                     Row(
@@ -427,7 +434,7 @@ fun LiquidAppOpsScreen() {
                                                 .clip(CircleShape)
                                                 .background(Color.White.copy(alpha = 0.14f))
                                                 .border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape)
-                                                .clickable { showAppearanceSheet = true }
+                                                .liquidPress { showAppearanceSheet = true }
                                         ) {
                                             Icon(
                                                 imageVector = Icons.Rounded.Palette,
@@ -460,8 +467,7 @@ fun LiquidAppOpsScreen() {
                                                         val ok = RootAppOpsRepository.checkRootAvailable()
                                                         hasRoot = ok
                                                         if (ok) {
-                                                            val msg = RootAppOpsRepository.unlockHighRefreshRateViaRoot(context.packageName)
-                                                            Toast.makeText(context, "ROOT 已连接 · $msg", Toast.LENGTH_SHORT).show()
+                                                            Toast.makeText(context, "ROOT 权限已连接", Toast.LENGTH_SHORT).show()
                                                         } else {
                                                             Toast.makeText(context, "未获取到 Root，请在 KernelSU 管理器中授予本应用权限", Toast.LENGTH_LONG).show()
                                                         }
@@ -489,16 +495,34 @@ fun LiquidAppOpsScreen() {
 
                                     Spacer(modifier = Modifier.height(12.dp))
 
+                                    val searchBorder by animateColorAsState(
+                                        targetValue = if (searchFocused) {
+                                            LiquidPalette.CyanGlow.copy(alpha = 0.85f)
+                                        } else {
+                                            Color.White.copy(alpha = 0.25f)
+                                        },
+                                        animationSpec = tween(LiquidMotion.BaseMs),
+                                        label = "search_border"
+                                    )
+                                    val searchFill by animateColorAsState(
+                                        targetValue = if (searchFocused) {
+                                            LiquidPalette.CyanGlow.copy(alpha = 0.12f)
+                                        } else {
+                                            Color.White.copy(alpha = 0.10f)
+                                        },
+                                        animationSpec = tween(LiquidMotion.BaseMs),
+                                        label = "search_fill"
+                                    )
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .height(44.dp)
                                             .clip(RoundedCornerShape(15.dp))
-                                            .background(Color.White.copy(alpha = 0.10f))
+                                            .background(searchFill)
                                             .border(
                                                 1.dp,
-                                                Color.White.copy(alpha = 0.25f),
+                                                searchBorder,
                                                 RoundedCornerShape(15.dp)
                                             )
                                             .padding(horizontal = 12.dp)
@@ -528,7 +552,9 @@ fun LiquidAppOpsScreen() {
                                                     fontSize = 13.5.sp
                                                 ),
                                                 cursorBrush = SolidColor(LiquidPalette.CyanGlow),
-                                                modifier = Modifier.fillMaxWidth()
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .onFocusChanged { searchFocused = it.isFocused }
                                             )
                                         }
                                         if (searchQuery.isNotEmpty()) {
@@ -550,8 +576,13 @@ fun LiquidAppOpsScreen() {
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
+                                        val animatedCount by animateIntAsState(
+                                            targetValue = filteredCount,
+                                            animationSpec = tween(460, easing = FastOutSlowInEasing),
+                                            label = "loaded_count"
+                                        )
                                         Text(
-                                            text = "已加载 $filteredCount 个应用",
+                                            text = "已加载 $animatedCount 个应用",
                                             color = LiquidPalette.TextSecondary,
                                             fontSize = 12.sp
                                         )
@@ -595,36 +626,22 @@ fun LiquidAppOpsScreen() {
                             cornerRadiusDp = 32.dp,
                             blurRadius = (bgConfig.blurStrengthDp + 6f).dp,
                             tintAlpha = 0.16f,
+                            accentGlow = if (mainTab == 0) LiquidPalette.CyanGlow else LiquidPalette.EmeraldGlow,
+                            sheen = bgConfig.motionEnabled,
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(6.dp),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                BottomNavPillItem(
-                                    label = "权限控制",
-                                    icon = Icons.Rounded.Apps,
-                                    selected = mainTab == 0,
-                                    accentColor = LiquidPalette.CyanGlow,
-                                    onClick = { mainTab = 0 },
-                                    modifier = Modifier.weight(1f)
-                                )
-                                BottomNavPillItem(
-                                    label = "行为监测",
-                                    icon = Icons.Rounded.Radar,
-                                    selected = mainTab == 1,
-                                    accentColor = LiquidPalette.EmeraldGlow,
-                                    onClick = {
-                                        mainTab = 1
+                            NavPillTrack(
+                                mainTab = mainTab,
+                                motionEnabled = bgConfig.motionEnabled,
+                                onSelectTab = { tab ->
+                                    mainTab = tab
+                                    if (tab == 1) {
                                         scope.launch {
                                             BehaviorMonitorRepository.runFullProbeScan(context, apps, true)
                                         }
-                                    },
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
+                                    }
+                                }
+                            )
                         }
                     }
                 }
@@ -651,8 +668,16 @@ fun LiquidAppOpsScreen() {
                         )
 
                         if (isLoadingOps) {
-                            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                CircularProgressIndicator(color = LiquidPalette.CyanGlow)
+                            val shimmer = rememberShimmerBrush()
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(top = statusBarPad + 214.dp, start = 16.dp, end = 16.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                repeat(5) {
+                                    LiquidSkeletonCard(brush = shimmer)
+                                }
                             }
                         } else {
                             LazyColumn(
@@ -665,11 +690,16 @@ fun LiquidAppOpsScreen() {
                                 ),
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                items(visibleOps, key = { it.opName }) { op ->
+                                itemsIndexed(
+                                    items = visibleOps,
+                                    key = { _, op -> op.opName }
+                                ) { index, op ->
                                     AppOpGlassItemCard(
                                         hazeState = bgHazeState,
                                         blurRadiusDp = dynamicBlurDp,
                                         item = op,
+                                        motionEnabled = bgConfig.motionEnabled,
+                                        revealIndex = index,
                                         onSelectMode = { newMode ->
                                             scope.launch {
                                                 val ok = RootAppOpsRepository.setAppOpMode(currentApp.packageName, op.opName, newMode)
@@ -724,7 +754,16 @@ fun LiquidAppOpsScreen() {
                             cornerRadiusDp = 24.dp,
                             blurRadius = (bgConfig.blurStrengthDp + 4f).dp,
                             tintAlpha = 0.13f,
-                            modifier = Modifier.fillMaxWidth()
+                            sheen = bgConfig.motionEnabled,
+                            sheenOffsetMs = 400,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .staggeredReveal(
+                                    index = 0,
+                                    enabled = bgConfig.motionEnabled,
+                                    distanceDp = -14f,
+                                    durationMs = 460
+                                )
                         ) {
                             Column(modifier = Modifier.padding(14.dp)) {
                                 Row(
@@ -854,8 +893,15 @@ fun LiquidAppOpsScreen() {
         // 液态玻璃外观与壁纸自定义弹窗
         AnimatedVisibility(
             visible = showAppearanceSheet,
-            enter = fadeIn() + scaleIn(initialScale = 0.94f),
-            exit = fadeOut() + scaleOut(targetScale = 0.94f)
+            enter = fadeIn(tween(200)) +
+                slideInVertically(
+                    animationSpec = spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow),
+                    initialOffsetY = { it / 12 }
+                ) +
+                scaleIn(initialScale = 0.93f, animationSpec = tween(260)),
+            exit = fadeOut(tween(150)) +
+                slideOutVertically(tween(190)) { it / 14 } +
+                scaleOut(targetScale = 0.95f, animationSpec = tween(190))
         ) {
             Box(
                 contentAlignment = Alignment.Center,
@@ -874,6 +920,8 @@ fun LiquidAppOpsScreen() {
                     cornerRadiusDp = 28.dp,
                     blurRadius = 32.dp,
                     tintAlpha = 0.16f,
+                    sheen = bgConfig.motionEnabled,
+                    sheenOffsetMs = 2200,
                     modifier = Modifier
                         .fillMaxWidth()
                         .clickable(
@@ -881,7 +929,12 @@ fun LiquidAppOpsScreen() {
                             indication = null
                         ) {}
                 ) {
-                    Column(modifier = Modifier.padding(20.dp)) {
+                    Column(
+                        modifier = Modifier
+                            .padding(20.dp)
+                            .heightIn(max = 620.dp)
+                            .verticalScroll(rememberScrollState())
+                    ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
@@ -1037,9 +1090,128 @@ fun LiquidAppOpsScreen() {
                                 inactiveTrackColor = Color.White.copy(alpha = 0.2f)
                             )
                         )
+
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "液态动效",
+                                    color = LiquidPalette.TextSecondary,
+                                    fontSize = 12.sp
+                                )
+                                Text(
+                                    text = "列表入场 · 按压回弹 · 玻璃高光扫掠",
+                                    color = LiquidPalette.TextMuted,
+                                    fontSize = 10.5.sp
+                                )
+                            }
+                            FilterPill(
+                                label = if (bgConfig.motionEnabled) "已开启" else "已关闭",
+                                selected = bgConfig.motionEnabled,
+                                onClick = {
+                                    val next = !bgConfig.motionEnabled
+                                    bgConfig = bgConfig.copy(motionEnabled = next)
+                                    BackgroundPreferences.saveMotionEnabled(context, next)
+                                }
+                            )
+                        }
                     }
                 }
             }
+        }
+    }
+}
+
+/**
+ * 底部导航胶囊：选中态是一块真正在滑动的玻璃指示器（Canvas 绘制），
+ * 而不是两个静态色块切换 —— 这是"会呼吸的液态玻璃"最直观的一处。
+ */
+@Composable
+private fun NavPillTrack(
+    mainTab: Int,
+    motionEnabled: Boolean,
+    onSelectTab: (Int) -> Unit
+) {
+    val haptic = LocalHapticFeedback.current
+    val indicator by animateFloatAsState(
+        targetValue = mainTab.toFloat(),
+        animationSpec = if (motionEnabled) {
+            spring(dampingRatio = 0.74f, stiffness = Spring.StiffnessMediumLow)
+        } else {
+            tween(durationMillis = 0)
+        },
+        label = "nav_indicator_offset"
+    )
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(6.dp)
+    ) {
+        Canvas(modifier = Modifier.matchParentSize()) {
+            val slot = size.width / 2f
+            val left = indicator.coerceIn(0f, 1f) * slot
+            val accent = lerp(
+                LiquidPalette.CyanGlow,
+                LiquidPalette.EmeraldGlow,
+                indicator.coerceIn(0f, 1f)
+            )
+            drawRoundRect(
+                brush = Brush.linearGradient(
+                    colors = listOf(
+                        accent.copy(alpha = 0.34f),
+                        accent.copy(alpha = 0.14f)
+                    ),
+                    start = Offset(left, 0f),
+                    end = Offset(left + slot, size.height)
+                ),
+                topLeft = Offset(left, 0f),
+                size = Size(slot, size.height),
+                cornerRadius = CornerRadius(size.height / 2f)
+            )
+            drawRoundRect(
+                brush = Brush.linearGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = 0.55f),
+                        accent.copy(alpha = 0.55f)
+                    ),
+                    start = Offset(left, 0f),
+                    end = Offset(left + slot, size.height)
+                ),
+                topLeft = Offset(left, 0f),
+                size = Size(slot, size.height),
+                cornerRadius = CornerRadius(size.height / 2f),
+                style = Stroke(width = 1.dp.toPx())
+            )
+        }
+        Row(modifier = Modifier.fillMaxWidth()) {
+            BottomNavPillItem(
+                label = "权限控制",
+                icon = Icons.Rounded.Apps,
+                selected = mainTab == 0,
+                accentColor = LiquidPalette.CyanGlow,
+                onClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onSelectTab(0)
+                },
+                modifier = Modifier.weight(1f)
+            )
+            BottomNavPillItem(
+                label = "行为监测",
+                icon = Icons.Rounded.Radar,
+                selected = mainTab == 1,
+                accentColor = LiquidPalette.EmeraldGlow,
+                onClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onSelectTab(1)
+                },
+                modifier = Modifier.weight(1f)
+            )
         }
     }
 }
@@ -1053,30 +1225,44 @@ private fun BottomNavPillItem(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val iconTint by animateColorAsState(
+        targetValue = if (selected) accentColor else LiquidPalette.TextSecondary,
+        animationSpec = tween(LiquidMotion.BaseMs),
+        label = "nav_icon_tint"
+    )
+    val labelColor by animateColorAsState(
+        targetValue = if (selected) LiquidPalette.TextPrimary else LiquidPalette.TextSecondary,
+        animationSpec = tween(LiquidMotion.BaseMs),
+        label = "nav_label_color"
+    )
+    val iconScale by animateFloatAsState(
+        targetValue = if (selected) 1.14f else 1f,
+        animationSpec = spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMediumLow),
+        label = "nav_icon_scale"
+    )
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
         modifier = modifier
             .clip(CircleShape)
-            .background(if (selected) accentColor.copy(alpha = 0.28f) else Color.Transparent)
-            .border(
-                width = 1.dp,
-                color = if (selected) accentColor.copy(alpha = 0.85f) else Color.Transparent,
-                shape = CircleShape
-            )
             .clickable(onClick = onClick)
             .padding(vertical = 10.dp, horizontal = 12.dp)
     ) {
         Icon(
             imageVector = icon,
             contentDescription = null,
-            tint = if (selected) accentColor else LiquidPalette.TextSecondary,
-            modifier = Modifier.size(18.dp)
+            tint = iconTint,
+            modifier = Modifier
+                .size(18.dp)
+                .graphicsLayer {
+                    scaleX = iconScale
+                    scaleY = iconScale
+                }
         )
         Spacer(modifier = Modifier.width(6.dp))
         Text(
             text = label,
-            color = if (selected) LiquidPalette.TextPrimary else LiquidPalette.TextSecondary,
+            color = labelColor,
             fontSize = 13.sp,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
             maxLines = 1
@@ -1128,6 +1314,8 @@ private fun AppItemGlassRow(
     hazeState: HazeState,
     blurRadiusDp: androidx.compose.ui.unit.Dp,
     app: AppInfoItem,
+    motionEnabled: Boolean = true,
+    revealIndex: Int = 0,
     onClick: () -> Unit
 ) {
     LiquidGlassCard(
@@ -1138,7 +1326,8 @@ private fun AppItemGlassRow(
         tintAlpha = 0.08f,
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .staggeredReveal(index = revealIndex, enabled = motionEnabled)
+            .liquidPress(onClick = onClick)
     ) {
         Row(
             modifier = Modifier
@@ -1191,13 +1380,34 @@ private fun AppItemGlassRow(
 
 @Composable
 private fun FilterPill(label: String, selected: Boolean, onClick: () -> Unit) {
-    val bgColor = if (selected) LiquidPalette.CyanGlow.copy(alpha = 0.28f) else Color.White.copy(alpha = 0.10f)
-    val borderColor = if (selected) LiquidPalette.CyanGlow.copy(alpha = 0.85f) else Color.White.copy(alpha = 0.22f)
-    val textColor = if (selected) LiquidPalette.TextPrimary else LiquidPalette.TextSecondary
+    val bgColor by animateColorAsState(
+        targetValue = if (selected) LiquidPalette.CyanGlow.copy(alpha = 0.28f) else Color.White.copy(alpha = 0.10f),
+        animationSpec = tween(LiquidMotion.BaseMs),
+        label = "pill_bg"
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (selected) LiquidPalette.CyanGlow.copy(alpha = 0.85f) else Color.White.copy(alpha = 0.22f),
+        animationSpec = tween(LiquidMotion.BaseMs),
+        label = "pill_border"
+    )
+    val textColor by animateColorAsState(
+        targetValue = if (selected) LiquidPalette.TextPrimary else LiquidPalette.TextSecondary,
+        animationSpec = tween(LiquidMotion.BaseMs),
+        label = "pill_text"
+    )
+    val scale by animateFloatAsState(
+        targetValue = if (selected) 1.045f else 1f,
+        animationSpec = spring(dampingRatio = 0.58f, stiffness = Spring.StiffnessMediumLow),
+        label = "pill_scale"
+    )
 
     Box(
         modifier = Modifier
             .clip(CircleShape)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
             .background(bgColor)
             .border(1.dp, borderColor, CircleShape)
             .clickable(onClick = onClick)
@@ -1219,9 +1429,12 @@ private fun AppOpGlassItemCard(
     hazeState: HazeState,
     blurRadiusDp: androidx.compose.ui.unit.Dp,
     item: AppOpItem,
+    motionEnabled: Boolean = true,
+    revealIndex: Int = 0,
     onSelectMode: (OpMode) -> Unit,
     onOpenSystemManageFiles: () -> Unit
 ) {
+    val haptic = LocalHapticFeedback.current
     val modes = listOf(OpMode.ALLOW, OpMode.FOREGROUND, OpMode.IGNORE, OpMode.DENY)
     val accentColor = when (item.mode) {
         OpMode.ALLOW -> LiquidPalette.EmeraldGlow
@@ -1238,7 +1451,11 @@ private fun AppOpGlassItemCard(
         blurRadius = blurRadiusDp,
         tintAlpha = 0.09f,
         accentGlow = accentColor,
-        modifier = Modifier.fillMaxWidth()
+        sheen = motionEnabled,
+        sheenOffsetMs = 900 + (revealIndex % 4) * 700,
+        modifier = Modifier
+            .fillMaxWidth()
+            .staggeredReveal(index = revealIndex, enabled = motionEnabled)
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
             Row(
@@ -1334,23 +1551,52 @@ private fun AppOpGlassItemCard(
                         OpMode.DENY -> LiquidPalette.RoseGlow
                         OpMode.DEFAULT -> LiquidPalette.TextSecondary
                     }
+                    val pillBg by animateColorAsState(
+                        targetValue = if (isSelected) activeColor.copy(alpha = 0.25f) else Color.White.copy(alpha = 0.08f),
+                        animationSpec = tween(LiquidMotion.BaseMs),
+                        label = "mode_bg_${mode.name}"
+                    )
+                    val pillBorder by animateColorAsState(
+                        targetValue = if (isSelected) activeColor else Color.White.copy(alpha = 0.18f),
+                        animationSpec = tween(LiquidMotion.BaseMs),
+                        label = "mode_border_${mode.name}"
+                    )
+                    val pillText by animateColorAsState(
+                        targetValue = if (isSelected) activeColor else LiquidPalette.TextSecondary,
+                        animationSpec = tween(LiquidMotion.BaseMs),
+                        label = "mode_text_${mode.name}"
+                    )
+                    val pillScale by animateFloatAsState(
+                        targetValue = if (isSelected) 1.03f else 1f,
+                        animationSpec = spring(dampingRatio = 0.5f, stiffness = Spring.StiffnessMediumLow),
+                        label = "mode_scale_${mode.name}"
+                    )
                     Box(
                         modifier = Modifier
                             .weight(1f)
+                            .graphicsLayer {
+                                scaleX = pillScale
+                                scaleY = pillScale
+                            }
                             .clip(RoundedCornerShape(11.dp))
-                            .background(if (isSelected) activeColor.copy(alpha = 0.25f) else Color.White.copy(alpha = 0.08f))
+                            .background(pillBg)
                             .border(
                                 width = 1.dp,
-                                color = if (isSelected) activeColor else Color.White.copy(alpha = 0.18f),
+                                color = pillBorder,
                                 shape = RoundedCornerShape(11.dp)
                             )
-                            .clickable { onSelectMode(mode) }
+                            .clickable {
+                                if (!isSelected) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                }
+                                onSelectMode(mode)
+                            }
                             .padding(vertical = 7.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
                             text = mode.label,
-                            color = if (isSelected) activeColor else LiquidPalette.TextSecondary,
+                            color = pillText,
                             fontSize = 11.5.sp,
                             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
                             maxLines = 1,

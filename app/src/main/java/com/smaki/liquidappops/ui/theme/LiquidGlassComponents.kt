@@ -166,6 +166,8 @@ fun LiquidGlassCard(
     blurRadius: Dp = 24.dp,
     tintAlpha: Float = 0.08f,
     accentGlow: Color = LiquidPalette.CyanGlow,
+    sheen: Boolean = false,
+    sheenOffsetMs: Int = 1500,
     content: @Composable BoxScope.() -> Unit
 ) {
     Box(
@@ -200,7 +202,9 @@ fun LiquidGlassCard(
                     end = Offset(800f, 800f)
                 ),
                 shape = shape
-            ),
-        content = content
-    )
+            )
+    ) {
+        GlassSheenOverlay(enabled = sheen, cycleOffsetMs = sheenOffsetMs)
+        content()
+    }
 }

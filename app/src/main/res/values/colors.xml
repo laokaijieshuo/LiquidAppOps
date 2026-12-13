@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="liquid_deep_space">#FF050811</color>
+    <color name="liquid_deep_mid">#FF0A1122</color>
+    <color name="liquid_cyan">#FF38BDF8</color>
+    <color name="liquid_violet">#FFC084FC</color>
+</resources>

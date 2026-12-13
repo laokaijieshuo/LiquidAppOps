@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- 液态玻璃护盾主体 -->
+    <path android:pathData="M54,26 L79,36 V56 C79,71.5 68.5,81.5 54,88 C39.5,81.5 29,71.5 29,56 V36 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="32"
+                android:startY="28"
+                android:endX="78"
+                android:endY="86">
+                <item android:offset="0" android:color="#FF67D7FF" />
+                <item android:offset="0.48" android:color="#FF6D8BF7" />
+                <item android:offset="1" android:color="#FFB878F3" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- 玻璃内高光：顶部一道斜向镜面反射 -->
+    <path
+        android:pathData="M54,26 L79,36 V45 L54,35 L29,45 V36 Z"
+        android:fillColor="#40FFFFFF" />
+
+    <!-- 护盾内描边，制造厚玻璃的折射边 -->
+    <path
+        android:pathData="M54,33 L73,40.5 V56 C73,68 64.5,76 54,81.5 C43.5,76 35,68 35,56 V40.5 Z"
+        android:fillColor="#00000000"
+        android:strokeColor="#66FFFFFF"
+        android:strokeWidth="1.4" />
+
+    <!-- 代表“已放行”的勾 -->
+    <path
+        android:pathData="M44,57 L51,64 L65,48"
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="4.2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+</vector>

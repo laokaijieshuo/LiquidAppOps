@@ -377,21 +377,6 @@ object RootAppOpsRepository {
     }
 
     /**
-     * 通过 Root 解除 MIUI 14 对本应用的 60Hz 刷新率锁定，强制解锁 120Hz/144Hz 满血高刷
-     */
-    suspend fun unlockHighRefreshRateViaRoot(packageName: String): String {
-        val cmds = listOf(
-            "settings put system user_refresh_rate 120",
-            "settings put system min_refresh_rate 120.0",
-            "settings put system peak_refresh_rate 144.0",
-            "settings put secure miui_refresh_rate 120",
-            "service call SurfaceFlinger 1035 i32 0 2>/dev/null || true"
-        )
-        val res = execRoot(cmds.joinToString(" ; "))
-        return if (res.exitCode == 0) "已通过 Root 解除系统 60Hz 锁频" else "执行返回: ${res.stderr}"
-    }
-
-    /**
      * 针对 Android 11-13 (MIUI 14) 的“所有文件管理权限”进行全链路同步授权：
      * 仅设置 MANAGE_EXTERNAL_STORAGE 经常被系统隔离存储策略拦截，需同步放行/限制
      * MANAGE_EXTERNAL_STORAGE + LEGACY_STORAGE + NO_ISOLATED_STORAGE + 传统外部存储与媒体权限。
