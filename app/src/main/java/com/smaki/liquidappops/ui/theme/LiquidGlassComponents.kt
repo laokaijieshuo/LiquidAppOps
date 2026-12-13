@@ -74,9 +74,7 @@ fun LiquidWallpaperBackground(
     // 玻璃卡片按自己的屏幕位置从它上面裁一块贴上去。
     val backdrop = remember(config.customBitmap) {
         config.customBitmap?.takeIf { config.preset == WallpaperPreset.CUSTOM_IMAGE }?.let { src ->
-            val w = (src.width / 10).coerceAtLeast(24)
-            val h = (src.height / 10).coerceAtLeast(24)
-            android.graphics.Bitmap.createScaledBitmap(src, w, h, true).asImageBitmap()
+            LiquidBackdrop.build(src)
         }
     }
     Box(
@@ -247,7 +245,7 @@ fun LiquidGlassCard(
                             (-positionInRoot.y).roundToInt()
                         ),
                         dstSize = IntSize(screenW, screenH),
-                        filterQuality = FilterQuality.Low
+                        filterQuality = FilterQuality.High
                     )
                 }
             }

@@ -12,8 +12,8 @@ android {
         applicationId = "com.smaki.liquidappops"
         minSdk = 31
         targetSdk = 34
-        versionCode = 22
-        versionName = "1.5.0-LiquidGlass"
+        versionCode = 23
+        versionName = "1.5.1-LiquidGlass"
     }
 
     buildTypes {
@@ -64,6 +64,7 @@ dependencies {
     implementation("androidx.compose.material:material-icons-extended")
     implementation("dev.chrisbanes.haze:haze:0.7.3")
 }
+
 
 
 
