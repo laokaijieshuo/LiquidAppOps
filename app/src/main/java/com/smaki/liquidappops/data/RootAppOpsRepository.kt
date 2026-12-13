@@ -11,6 +11,7 @@ import com.smaki.liquidappops.model.AppInfoItem
 import com.smaki.liquidappops.model.AppOpItem
 import com.smaki.liquidappops.model.OpMode
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.BufferedReader
 import java.io.InputStreamReader
@@ -223,21 +224,58 @@ object RootAppOpsRepository {
     }
 
     /**
-     * 运行时探测这台 ROM 到底认不认某个 AppOp。
+     * 运行时探测这台 ROM 到底认不认某个 AppOp —— **每台设备每个 op 只探一次**。
      *
      * 探测方式是把「当前已经生效的模式」原样写回去：系统认这个 op 就静默成功，
-     * 不认就返回 `Unknown operation string`。因为写的是同一个值，所以不会改变任何状态。
-     * 结果按 op 名缓存，一个进程只探一次。
+     * 不认就返回 `Unknown operation string`。写的是同一个值，不会改变任何状态。
+     *
+     * 结果先放内存，再落盘（SharedPreferences），冷启动直接读缓存，不会再跑 su；
+     * 只有系统指纹（换 ROM / OTA）变了才作废重探。
      */
-    private val opSupportCache = mutableMapOf<String, Boolean>()
+    private const val SUPPORT_PREFS = "liquid_op_support"
+    private const val SUPPORT_PREFIX = "op_support_"
+    private const val SUPPORT_FINGERPRINT = "rom_fingerprint"
+
+    private val opSupportCache = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
+    private val probeMutex = kotlinx.coroutines.sync.Mutex()
+    private var supportPrefs: android.content.SharedPreferences? = null
+    private var supportReady = false
+
+    /** 在 Application / 首屏里调一次即可：载入已缓存的探测结果。 */
+    fun init(context: Context) {
+        if (supportReady) return
+        supportReady = true
+        val prefs = context.applicationContext.getSharedPreferences(SUPPORT_PREFS, Context.MODE_PRIVATE)
+        supportPrefs = prefs
+        val fingerprint = android.os.Build.FINGERPRINT ?: ""
+        if (prefs.getString(SUPPORT_FINGERPRINT, null) != fingerprint) {
+            // 系统变了，之前的结论不可信，全部作废
+            prefs.edit().clear().putString(SUPPORT_FINGERPRINT, fingerprint).apply()
+            return
+        }
+        prefs.all.forEach { (key, value) ->
+            if (key.startsWith(SUPPORT_PREFIX) && value is Boolean) {
+                opSupportCache[key.removePrefix(SUPPORT_PREFIX)] = value
+            }
+        }
+    }
+
+    private fun rememberSupport(opName: String, supported: Boolean) {
+        opSupportCache[opName] = supported
+        supportPrefs?.edit()?.putBoolean(SUPPORT_PREFIX + opName, supported)?.apply()
+    }
 
     suspend fun probeOpSupport(packageName: String, opName: String, current: OpMode): Boolean {
         opSupportCache[opName]?.let { return it }
-        val res = execRoot("cmd appops set $packageName $opName ${current.cliValue}")
-        val text = res.stdout + "\n" + res.stderr
-        val supported = !text.contains("Unknown operation", ignoreCase = true)
-        opSupportCache[opName] = supported
-        return supported
+        return probeMutex.withLock {
+            // 双检：并发进来的第二个调用直接拿结果，不重复探测
+            opSupportCache[opName]?.let { return@withLock it }
+            val res = execRoot("cmd appops set $packageName $opName ${current.cliValue}")
+            val text = res.stdout + "\n" + res.stderr
+            val supported = !text.contains("Unknown operation", ignoreCase = true)
+            rememberSupport(opName, supported)
+            supported
+        }
     }
 
     private val tokenWords = mapOf(
@@ -434,8 +472,8 @@ object RootAppOpsRepository {
         val combined = (set.stdout + "\n" + set.stderr).trim()
 
         if (combined.contains("Unknown operation", ignoreCase = true)) {
-            // 记下来：这个 ROM 不认这个 op，别让用户再点第二次
-            opSupportCache[opName] = false
+            // 记下来（内存 + 磁盘）：这个 ROM 不认这个 op，别让用户再点第二次
+            rememberSupport(opName, false)
             val hint = if (opName.startsWith("MIUI_")) {
                 "这台机型没有注册 $opName 这个 AppOp。MIUI / 澎湃OS 的自启动、关联启动、锁屏显示由「手机管家 → 应用管理 → 权限」维护，不在 AppOps 体系里，任何 AppOps 工具都改不了。"
             } else {

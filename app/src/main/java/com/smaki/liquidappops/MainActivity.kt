@@ -220,6 +220,8 @@ LiquidNotice.error("图片读取失败，换一张试试")
     var selectedCategory by remember { mutableStateOf("全部") }
 
     LaunchedEffect(Unit) {
+        // 先载入「这台 ROM 认哪些 op」的缓存，避免每次进来都重新探测
+        RootAppOpsRepository.init(context)
         hasRoot = RootAppOpsRepository.checkRootAvailable()
         val loadedApps = RootAppOpsRepository.loadInstalledApps(context)
         apps = loadedApps

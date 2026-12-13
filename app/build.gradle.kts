@@ -12,8 +12,8 @@ android {
         applicationId = "com.smaki.liquidappops"
         minSdk = 31
         targetSdk = 34
-        versionCode = 8
-        versionName = "1.2.5-LiquidGlass"
+        versionCode = 9
+        versionName = "1.2.6-LiquidGlass"
     }
 
     buildTypes {
