@@ -104,6 +104,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
@@ -450,6 +451,8 @@ LiquidNotice.show("未找到应用：$pkg")
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(top = statusBarPad + 10.dp, start = 16.dp, end = 16.dp)
+                                // Haze 的模糊层有时会从卡片下边缘漏出一条不会动的糊带，裁掉
+                                .clipToBounds()
                                 // 往下滑时整块顶栏收起，往上滑自动回来
                                 .graphicsLayer {
                                     translationY = -headerCollapse * (statusBarPad.toPx() + 208.dp.toPx())
@@ -849,6 +852,8 @@ if (result.ok) LiquidNotice.success(toast) else LiquidNotice.error(toast)
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(top = statusBarPad + 10.dp, start = 16.dp, end = 16.dp)
+                            // Haze 的模糊层有时会从卡片下边缘漏出一条不会动的糊带，裁掉
+                            .clipToBounds()
                             // 顶栏高度随内容（字体大小、长包名）变化，量它的底边再给列表留位，
                             // 避免写死数值不是压住列表就是空一大截
                             .onGloballyPositioned { coordinates ->
