@@ -151,6 +151,7 @@ import kotlinx.coroutines.launch
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        requestHighRefreshRate()
         enableEdgeToEdge()
         setContent {
             MaterialTheme(
@@ -165,6 +166,38 @@ class MainActivity : ComponentActivity() {
                     LiquidAppOpsScreen()
                 }
             }
+        }
+    }
+
+    /**
+     * 主动申请当前分辨率下的最高刷新率。
+     *
+     * MIUI / HyperOS 默认可能把第三方应用按 60Hz 合成，即使系统已经解锁 120Hz。
+     * 这里选「与当前分辨率相同、刷新率最高」的 display mode 交给 WindowManager，
+     * 让系统按这个 mode 排帧。只改刷新率偏好，不动任何界面与动画。
+     */
+    @Suppress("DEPRECATION")
+    private fun requestHighRefreshRate() {
+        try {
+            val currentDisplay = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+                display
+            } else {
+                windowManager.defaultDisplay
+            } ?: return
+            val active = currentDisplay.mode ?: return
+            val best = currentDisplay.supportedModes
+                .filter {
+                    it.physicalWidth == active.physicalWidth &&
+                        it.physicalHeight == active.physicalHeight
+                }
+                .maxByOrNull { it.refreshRate } ?: return
+            if (best.refreshRate <= active.refreshRate + 1f) return
+            window.attributes = window.attributes.apply {
+                preferredDisplayModeId = best.modeId
+                preferredRefreshRate = best.refreshRate
+            }
+        } catch (_: Throwable) {
+            // 个别机型不允许改 display mode，保持系统默认即可
         }
     }
 }
