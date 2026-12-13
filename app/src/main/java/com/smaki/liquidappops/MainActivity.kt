@@ -93,6 +93,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -118,6 +119,7 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalDensity
@@ -248,8 +250,14 @@ LiquidNotice.error("图片读取失败，换一张试试")
     var appFilter by remember { mutableIntStateOf(0) } // 0=全部 1=用户应用 2=系统应用
 
     val density = LocalDensity.current
-    // 详情页顶栏真实高度：先给个保守初值，测到后再精确留位
-    var detailHeaderHeight by remember { mutableStateOf(150.dp) }
+    // 详情页顶栏卡片的「底边位置」（相对屏幕顶部，像素）。用底边而不是高度，
+    // 才能把状态栏、外边距都算进去，避免列表第一项压到卡片上。
+    var detailHeaderBottomPx by remember { mutableIntStateOf(0) }
+    val detailListTop = if (detailHeaderBottomPx > 0) {
+        with(density) { detailHeaderBottomPx.toDp() } + 16.dp
+    } else {
+        210.dp
+    }
 
     var selectedApp by remember { mutableStateOf<AppInfoItem?>(null) }
     // 退出详情时 selectedApp 会立刻变成 null，但覆盖层还要滑出去，
@@ -264,6 +272,19 @@ LiquidNotice.error("图片读取失败，换一张试试")
 
     // 列表滚动位置提到页面切换之外保存：返回列表时不会跳回顶部重排一遍
     val appListState = rememberLazyListState()
+
+    // 列表一旦往下滑就把顶栏收起来，滑回顶部再放出来
+    val headerHidden by remember {
+        derivedStateOf {
+            appListState.firstVisibleItemIndex > 0 ||
+                appListState.firstVisibleItemScrollOffset > 12
+        }
+    }
+    val headerCollapse by animateFloatAsState(
+        targetValue = if (headerHidden) 1f else 0f,
+        animationSpec = tween(220, easing = FastOutSlowInEasing),
+        label = "header_collapse"
+    )
 
     // 入场动画只在进入页面后的 0.9 秒内播放。之后滚动新绑定的行直接出现，
     // 不再各自起一条 alpha 动画（那会让每行都单独离屏合成，滚动时很吃帧）。
@@ -429,6 +450,11 @@ LiquidNotice.show("未找到应用：$pkg")
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(top = statusBarPad + 10.dp, start = 16.dp, end = 16.dp)
+                                // 往下滑时整块顶栏收起，往上滑自动回来
+                                .graphicsLayer {
+                                    translationY = -headerCollapse * (statusBarPad.toPx() + 208.dp.toPx())
+                                    alpha = 1f - headerCollapse
+                                }
                         ) {
                             LiquidGlassCard(
                                 hazeState = topBarHazeState,
@@ -747,7 +773,7 @@ LiquidNotice.error("未获取到 Root，请在 KernelSU / Magisk 里授予本应
                             Column(
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .padding(top = statusBarPad + 22.dp + detailHeaderHeight, start = 16.dp, end = 16.dp),
+                                    .padding(top = detailListTop, start = 16.dp, end = 16.dp),
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 repeat(5) {
@@ -758,7 +784,7 @@ LiquidNotice.error("未获取到 Root，请在 KernelSU / Magisk 里授予本应
                             LazyColumn(
                                 modifier = Modifier.fillMaxSize(),
                                 contentPadding = PaddingValues(
-                                    top = statusBarPad + 22.dp + detailHeaderHeight,
+                                    top = detailListTop,
                                     bottom = navBarPad + 28.dp,
                                     start = 16.dp,
                                     end = 16.dp
@@ -823,11 +849,11 @@ if (result.ok) LiquidNotice.success(toast) else LiquidNotice.error(toast)
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(top = statusBarPad + 10.dp, start = 16.dp, end = 16.dp)
-                            // 顶栏高度随内容（字体大小、长包名）变化，量出来再给列表留位，
+                            // 顶栏高度随内容（字体大小、长包名）变化，量它的底边再给列表留位，
                             // 避免写死数值不是压住列表就是空一大截
                             .onGloballyPositioned { coordinates ->
-                                val measured = with(density) { coordinates.size.height.toDp() }
-                                if (measured > 0.dp) detailHeaderHeight = measured
+                                val bottom = coordinates.boundsInRoot().bottom.toInt()
+                                if (bottom > 0) detailHeaderBottomPx = bottom
                             }
                     ) {
                         LiquidGlassCard(
@@ -969,26 +995,32 @@ LiquidNotice.success("已忽略 $count 项高敏后台与剪贴板权限")
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.55f))
+                    .background(Color.Black.copy(alpha = 0.68f))
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null
                     ) { showAppearanceSheet = false }
                     .padding(horizontal = 20.dp)
             ) {
-                LiquidGlassCard(
-                    hazeState = topBarHazeState,
-                    shape = RoundedCornerShape(28.dp),
-                    cornerRadiusDp = 28.dp,
-                    blurRadius = 32.dp,
-                    tintAlpha = 0.22f,
-                    sheen = bgConfig.motionEnabled,
-                    sheenOffsetMs = 2200,
-                    // 弹窗底下压着一层 55% 遮罩，实时模糊既看不出多少效果，
-                    // 又最容易在关闭时留下残影，这里关掉，用更实的底色顶上。
-                    blur = false,
+                // 弹窗底板不再依赖实时模糊：它下面只有一层遮罩，模糊本来看不出效果，
+                // 反而会在退场时留下残影。改成实心深色渐变 + 描边，文字对比度稳定。
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .clip(RoundedCornerShape(28.dp))
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(
+                                    Color(0xF2161D31),
+                                    Color(0xF2090C16)
+                                )
+                            )
+                        )
+                        .border(
+                            1.dp,
+                            Color.White.copy(alpha = 0.16f),
+                            RoundedCornerShape(28.dp)
+                        )
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null
