@@ -207,6 +207,39 @@ object RootAppOpsRepository {
     /** 厂商自管、无法通过 AppOps 修改的权限（只能在系统安全中心里手动开关）。 */
     fun isVendorManagedOp(opName: String): Boolean = opName.startsWith("MIUI_")
 
+    /** MIUI / HyperOS 才有的厂商私有 AppOp，普通 Android 上不展示。 */
+    private val vendorOps = listOf(
+        "MIUI_SERVICE_COMPONENT",
+        "MIUI_AUTO_START",
+        "MIUI_BACKGROUND_START_ACTIVITY",
+        "MIUI_SHOW_WHEN_LOCKED"
+    )
+
+    fun isVendorRom(): Boolean {
+        val signature = (android.os.Build.MANUFACTURER + android.os.Build.BRAND +
+            android.os.Build.DISPLAY + android.os.Build.PRODUCT).lowercase()
+        return signature.contains("xiaomi") || signature.contains("redmi") ||
+            signature.contains("poco") || signature.contains("miui") || signature.contains("hyperos")
+    }
+
+    /**
+     * 运行时探测这台 ROM 到底认不认某个 AppOp。
+     *
+     * 探测方式是把「当前已经生效的模式」原样写回去：系统认这个 op 就静默成功，
+     * 不认就返回 `Unknown operation string`。因为写的是同一个值，所以不会改变任何状态。
+     * 结果按 op 名缓存，一个进程只探一次。
+     */
+    private val opSupportCache = mutableMapOf<String, Boolean>()
+
+    suspend fun probeOpSupport(packageName: String, opName: String, current: OpMode): Boolean {
+        opSupportCache[opName]?.let { return it }
+        val res = execRoot("cmd appops set $packageName $opName ${current.cliValue}")
+        val text = res.stdout + "\n" + res.stderr
+        val supported = !text.contains("Unknown operation", ignoreCase = true)
+        opSupportCache[opName] = supported
+        return supported
+    }
+
     private val tokenWords = mapOf(
         "READ" to "读取",
         "WRITE" to "写入",
@@ -357,6 +390,29 @@ object RootAppOpsRepository {
                 )
             }
         }
+
+        // MIUI 私有权限照常列出来，但要先探一下这台 ROM 是不是真的认它：
+        // 认 → 正常四个模式按钮；不认 → UI 把它们换成一条跳系统页面的窄行。
+        if (isVendorRom()) {
+            for (opName in vendorOps) {
+                val existing = parsedMap[opName]
+                val supported = probeOpSupport(packageName, opName, existing?.mode ?: OpMode.DEFAULT)
+                val (title, category) = opDict[opName] ?: (smartTranslateOp(opName) to guessCategory(opName))
+                val item = existing ?: AppOpItem(
+                    opName = opName,
+                    title = title,
+                    category = category,
+                    mode = OpMode.DEFAULT,
+                    lastAccessInfo = if (supported) {
+                        "系统默认策略 · 暂无调用日志"
+                    } else {
+                        "本机型未注册此 AppOp · 只能在系统页面修改"
+                    }
+                )
+                parsedMap[opName] = item.copy(vendorManaged = !supported)
+            }
+        }
+
         return parsedMap.values.toList()
     }
 
@@ -378,6 +434,8 @@ object RootAppOpsRepository {
         val combined = (set.stdout + "\n" + set.stderr).trim()
 
         if (combined.contains("Unknown operation", ignoreCase = true)) {
+            // 记下来：这个 ROM 不认这个 op，别让用户再点第二次
+            opSupportCache[opName] = false
             val hint = if (opName.startsWith("MIUI_")) {
                 "这台机型没有注册 $opName 这个 AppOp。MIUI / 澎湃OS 的自启动、关联启动、锁屏显示由「手机管家 → 应用管理 → 权限」维护，不在 AppOps 体系里，任何 AppOps 工具都改不了。"
             } else {

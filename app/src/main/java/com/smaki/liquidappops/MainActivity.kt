@@ -704,21 +704,6 @@ LiquidNotice.error("未获取到 Root，请在 KernelSU / Magisk 里授予本应
                                 ),
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                // 只在「后台与自启」这一类里给一次入口，其他分类不再重复出现
-                                val hasVendorOps = visibleOps.any {
-                                    RootAppOpsRepository.isVendorManagedOp(it.opName)
-                                }
-                                if (isMiuiFamily() && !hasVendorOps && selectedCategory == "后台与自启") {
-                                    item(key = "miui_ops_hint") {
-                                        MiuiOpsHintRow(
-                                            onOpenAutostart = {
-                                                if (!openMiuiAutostart(context, currentApp.packageName)) {
-                                                    LiquidNotice.error("没找到系统自启动管理页，已退回应用详情")
-                                                }
-                                            }
-                                        )
-                                    }
-                                }
                                 itemsIndexed(
                                     items = visibleOps,
                                     key = { _, op -> op.opName }
@@ -1572,7 +1557,7 @@ private fun AppOpGlassItemCard(
 ) {
     val haptic = LocalHapticFeedback.current
     val modes = listOf(OpMode.ALLOW, OpMode.FOREGROUND, OpMode.IGNORE, OpMode.DENY)
-    val vendorManaged = RootAppOpsRepository.isVendorManagedOp(item.opName)
+    val vendorManaged = item.vendorManaged
     val accentColor = when (item.mode) {
         OpMode.ALLOW -> LiquidPalette.EmeraldGlow
         OpMode.FOREGROUND -> LiquidPalette.CyanGlow
@@ -1751,19 +1736,20 @@ private fun AppOpGlassItemCard(
 }
 
 /**
- * 只在「后台与自启」分类里出现的一条窄提示：告诉我们自启动这类权限得去系统里改。
- * 不做成大卡片，也不再每个分类都弹一遍。
+ * 只有确认「这台 ROM 改不了这个 op」时，才把四个模式按钮换成这一整条窄行。
+ * 整行可点，直接跳系统安全中心对应的页面。
  */
 @Composable
-private fun MiuiOpsHintRow(onOpenAutostart: () -> Unit) {
+private fun VendorOpEntryRow(onOpenVendorSettings: () -> Unit) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(LiquidPalette.AmberGlow.copy(alpha = 0.08f))
-            .border(1.dp, LiquidPalette.AmberGlow.copy(alpha = 0.22f), RoundedCornerShape(14.dp))
-            .padding(horizontal = 11.dp, vertical = 9.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(LiquidPalette.AmberGlow.copy(alpha = 0.09f))
+            .border(1.dp, LiquidPalette.AmberGlow.copy(alpha = 0.30f), RoundedCornerShape(12.dp))
+            .liquidPress(scaleDown = 0.985f, onClick = onOpenVendorSettings)
+            .padding(horizontal = 12.dp, vertical = 10.dp)
     ) {
         Icon(
             imageVector = Icons.Rounded.Warning,
@@ -1773,36 +1759,18 @@ private fun MiuiOpsHintRow(onOpenAutostart: () -> Unit) {
         )
         Spacer(modifier = Modifier.width(7.dp))
         Text(
-            text = "自启动 / 关联启动由系统安全中心管理，AppOps 改不了",
-            color = LiquidPalette.TextMuted,
-            fontSize = 10.5.sp,
-            lineHeight = 14.sp,
+            text = "本机型不支持修改 · 点此去系统安全中心",
+            color = LiquidPalette.AmberGlow.copy(alpha = 0.92f),
+            fontSize = 11.5.sp,
+            fontWeight = FontWeight.Medium,
             modifier = Modifier.weight(1f)
         )
-        Spacer(modifier = Modifier.width(6.dp))
-        NoticeActionChip(label = "去设置", accent = LiquidPalette.AmberGlow, onClick = onOpenAutostart)
-    }
-}
-
-/** 厂商自管权限（MIUI_*）的卡片底部：不摆没用的四个模式按钮，只给一个系统入口。 */
-@Composable
-private fun VendorOpEntryRow(onOpenVendorSettings: () -> Unit) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(11.dp))
-            .background(LiquidPalette.AmberGlow.copy(alpha = 0.10f))
-            .border(1.dp, LiquidPalette.AmberGlow.copy(alpha = 0.28f), RoundedCornerShape(11.dp))
-            .padding(horizontal = 10.dp, vertical = 8.dp)
-    ) {
-        Text(
-            text = "由系统安全中心维护，需在系统页面开关",
-            color = LiquidPalette.TextMuted,
-            fontSize = 10.5.sp,
-            modifier = Modifier.weight(1f)
+        Icon(
+            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+            contentDescription = null,
+            tint = LiquidPalette.AmberGlow.copy(alpha = 0.6f),
+            modifier = Modifier.size(16.dp)
         )
-        NoticeActionChip(label = "去设置", accent = LiquidPalette.AmberGlow, onClick = onOpenVendorSettings)
     }
 }
 

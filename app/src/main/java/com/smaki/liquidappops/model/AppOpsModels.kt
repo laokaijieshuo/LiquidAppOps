@@ -29,7 +29,9 @@ data class AppOpItem(
     val title: String,
     val category: String,
     val mode: OpMode,
-    val lastAccessInfo: String = ""
+    val lastAccessInfo: String = "",
+    /** 运行时探测结果：这个 ROM 确实不认这个 AppOp，只能去系统页面改。 */
+    val vendorManaged: Boolean = false
 )
 
 data class AppInfoItem(
