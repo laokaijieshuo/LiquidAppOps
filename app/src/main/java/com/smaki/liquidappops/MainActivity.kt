@@ -147,6 +147,7 @@ import com.smaki.liquidappops.ui.theme.staggeredReveal
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.haze
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -251,6 +252,15 @@ LiquidNotice.error("图片读取失败，换一张试试")
     var appOpsList by remember { mutableStateOf<List<AppOpItem>>(emptyList()) }
     var isLoadingOps by remember { mutableStateOf(false) }
     var selectedCategory by remember { mutableStateOf("全部") }
+
+    // 入场动画只在进入页面后的 0.9 秒内播放。之后滚动新绑定的行直接出现，
+    // 不再各自起一条 alpha 动画（那会让每行都单独离屏合成，滚动时很吃帧）。
+    var revealWindow by remember { mutableStateOf(true) }
+    LaunchedEffect(selectedApp?.packageName) {
+        revealWindow = true
+        delay(900)
+        revealWindow = false
+    }
 
     LaunchedEffect(Unit) {
         // 先载入「这台 ROM 认哪些 op」的缓存，避免每次进来都重新探测
@@ -370,9 +380,11 @@ LiquidNotice.error("图片读取失败，换一张试试")
                                     ) { index, app ->
                                         AppItemGlassRow(
                                             hazeState = bgHazeState,
-                                            blurRadiusDp = dynamicBlurDp,
+                                            // 列表行数量多，模糊半径压到 14dp：视觉上几乎一致，
+                                            // 但每帧的模糊开销大约少一半
+                                            blurRadiusDp = minOf(dynamicBlurDp, 14.dp),
                                             app = app,
-                                            motionEnabled = bgConfig.motionEnabled,
+                                            motionEnabled = bgConfig.motionEnabled && revealWindow,
                                             revealIndex = index,
                                             onClick = { openAppDetails(app) }
                                         )
@@ -677,7 +689,7 @@ LiquidNotice.error("未获取到 Root，请在 KernelSU / Magisk 里授予本应
                         ) {
                             NavPillTrack(
                                 mainTab = mainTab,
-                                motionEnabled = bgConfig.motionEnabled,
+                                motionEnabled = bgConfig.motionEnabled && revealWindow,
                                 onSelectTab = { tab ->
                                     mainTab = tab
                                     if (tab == 1) {
@@ -745,9 +757,9 @@ LiquidNotice.error("未获取到 Root，请在 KernelSU / Magisk 里授予本应
                                 ) { index, op ->
                                     AppOpGlassItemCard(
                                         hazeState = bgHazeState,
-                                        blurRadiusDp = dynamicBlurDp,
+                                        blurRadiusDp = minOf(dynamicBlurDp, 14.dp),
                                         item = op,
-                                        motionEnabled = bgConfig.motionEnabled,
+                                        motionEnabled = bgConfig.motionEnabled && revealWindow,
                                         revealIndex = index,
                                         onSelectMode = { newMode ->
                                             scope.launch {
@@ -929,15 +941,15 @@ LiquidNotice.success("已忽略 $count 项高敏后台与剪贴板权限")
         // 液态玻璃外观与壁纸自定义弹窗
         AnimatedVisibility(
             visible = showAppearanceSheet,
+            // 缩放会把这个卡片单独包进一个离屏图层，和 Haze 的图层叠在一起时，
+            // 退场途中容易把模糊结果留在屏幕上。改成纯位移 + 淡出，干净且不再有残影。
             enter = fadeIn(tween(200)) +
                 slideInVertically(
-                    animationSpec = spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow),
-                    initialOffsetY = { it / 12 }
-                ) +
-                scaleIn(initialScale = 0.93f, animationSpec = tween(260)),
-            exit = fadeOut(tween(150)) +
-                slideOutVertically(tween(190)) { it / 14 } +
-                scaleOut(targetScale = 0.95f, animationSpec = tween(190))
+                    animationSpec = spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow),
+                    initialOffsetY = { it / 14 }
+                ),
+            exit = fadeOut(tween(160)) +
+                slideOutVertically(tween(200)) { it / 16 }
         ) {
             Box(
                 contentAlignment = Alignment.Center,
@@ -955,9 +967,12 @@ LiquidNotice.success("已忽略 $count 项高敏后台与剪贴板权限")
                     shape = RoundedCornerShape(28.dp),
                     cornerRadiusDp = 28.dp,
                     blurRadius = 32.dp,
-                    tintAlpha = 0.16f,
+                    tintAlpha = 0.22f,
                     sheen = bgConfig.motionEnabled,
                     sheenOffsetMs = 2200,
+                    // 弹窗底下压着一层 55% 遮罩，实时模糊既看不出多少效果，
+                    // 又最容易在关闭时留下残影，这里关掉，用更实的底色顶上。
+                    blur = false,
                     modifier = Modifier
                         .fillMaxWidth()
                         .clickable(
@@ -991,20 +1006,14 @@ LiquidNotice.success("已忽略 $count 项高敏后台与剪贴板权限")
                                     fontWeight = FontWeight.Bold
                                 )
                             }
-                            IconButton(
-                                onClick = { showAppearanceSheet = false },
-                                modifier = Modifier
-                                    .size(32.dp)
-                                    .clip(CircleShape)
-                                    .background(Color.White.copy(alpha = 0.14f))
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Close,
-                                    contentDescription = "关闭",
-                                    tint = LiquidPalette.TextPrimary,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
+                            GlassIconButton(
+                                icon = Icons.Rounded.Close,
+                                contentDescription = "关闭",
+                                tint = LiquidPalette.TextPrimary,
+                                sizeDp = 30,
+                                iconSizeDp = 16,
+                                onClick = { showAppearanceSheet = false }
+                            )
                         }
 
                         Spacer(modifier = Modifier.height(14.dp))

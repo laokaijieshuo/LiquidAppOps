@@ -149,7 +149,7 @@ fun BehaviorMonitorScrollContent(
             if (filteredEvents.isEmpty() && !isScanning) {
                 EmptyMonitorPlaceholder(
                     hazeState = bgHazeState,
-                    blurRadiusDp = blurRadiusDp,
+                    blurRadiusDp = minOf(blurRadiusDp, 14.dp),
                     message = "暂无符合条件的行为记录，点击右上角刷新按钮立即执行全局探针扫描"
                 )
             } else {
@@ -167,7 +167,7 @@ fun BehaviorMonitorScrollContent(
                     itemsIndexed(filteredEvents, key = { _, ev -> ev.id }) { index, ev ->
                         TimelineEventGlassCard(
                             hazeState = bgHazeState,
-                            blurRadiusDp = blurRadiusDp,
+                            blurRadiusDp = minOf(blurRadiusDp, 14.dp),
                             event = ev,
                             revealIndex = index,
                             onClick = { onJumpToApp(ev.packageName) }
@@ -181,7 +181,7 @@ fun BehaviorMonitorScrollContent(
             if (offenderRanking.isEmpty()) {
                 EmptyMonitorPlaceholder(
                     hazeState = bgHazeState,
-                    blurRadiusDp = blurRadiusDp,
+                    blurRadiusDp = minOf(blurRadiusDp, 14.dp),
                     message = "暂无应用行为排行数据，请先执行一次全局探针扫描"
                 )
             } else {
@@ -199,7 +199,7 @@ fun BehaviorMonitorScrollContent(
                     itemsIndexed(offenderRanking, key = { _, item -> item.packageName }) { idx, stat ->
                         OffenderRankGlassCard(
                             hazeState = bgHazeState,
-                            blurRadiusDp = blurRadiusDp,
+                            blurRadiusDp = minOf(blurRadiusDp, 14.dp),
                             rank = idx + 1,
                             revealIndex = idx,
                             stat = stat,
@@ -214,7 +214,7 @@ fun BehaviorMonitorScrollContent(
             if (visibleSockets.isEmpty()) {
                 EmptyMonitorPlaceholder(
                     hazeState = bgHazeState,
-                    blurRadiusDp = blurRadiusDp,
+                    blurRadiusDp = minOf(blurRadiusDp, 14.dp),
                     message = if (hideLocalLoopback) {
                         "当前无外部 TCP 连接（已过滤 127.0.0.1 本机代理回环）"
                     } else {
@@ -239,7 +239,7 @@ fun BehaviorMonitorScrollContent(
                     ) { index, sock ->
                         NetworkSocketGlassCard(
                             hazeState = bgHazeState,
-                            blurRadiusDp = blurRadiusDp,
+                            blurRadiusDp = minOf(blurRadiusDp, 14.dp),
                             socket = sock,
                             revealIndex = index,
                             onClick = { onJumpToApp(sock.packageName) }

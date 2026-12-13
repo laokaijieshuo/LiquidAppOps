@@ -181,22 +181,37 @@ fun LiquidGlassCard(
     accentGlow: Color = LiquidPalette.CyanGlow,
     sheen: Boolean = false,
     sheenOffsetMs: Int = 1500,
+    /**
+     * 是否用 Haze 做实时背景模糊。默认开。
+     *
+     * 关掉只影响「这个节点要不要采样背景」：底色、描边、圆角、高光全部保留，
+     * 所以弹窗这类压在遮罩上的卡片关掉它几乎看不出差别，却能避免离屏图层
+     * 在退场动画里残留（那就是"关掉调色盘后留一块模糊方块"的来源）。
+     */
+    blur: Boolean = true,
     content: @Composable BoxScope.() -> Unit
 ) {
     Box(
         modifier = modifier
             .clip(shape)
-            .hazeChild(
-                state = hazeState,
-                // 必须把圆角 shape 交给 Haze：它自己会按这个形状裁剪模糊层。
-                // 只靠外层 Modifier.clip() 时，Haze 的离屏渲染层在某些机型上会漏出一个
-                // 直角矩形（就是那块“液态玻璃背后的实色块”）。
-                shape = shape,
-                style = HazeStyle(
-                    tint = Color.White.copy(alpha = 0.05f),
-                    blurRadius = blurRadius,
-                    noiseFactor = 0.015f
-                )
+            .then(
+                if (blur) {
+                    Modifier.hazeChild(
+                        state = hazeState,
+                        // 必须把圆角 shape 交给 Haze：它自己会按这个形状裁剪模糊层。
+                        // 只靠外层 Modifier.clip() 时，Haze 的离屏渲染层在某些机型上会漏出一个
+                        // 直角矩形（就是那块“液态玻璃背后的实色块”）。
+                        shape = shape,
+                        style = HazeStyle(
+                            tint = Color.White.copy(alpha = 0.05f),
+                            blurRadius = blurRadius,
+                            // 噪点只影响观感细节，但每个像素都要算，直接关掉
+                            noiseFactor = 0.0f
+                        )
+                    )
+                } else {
+                    Modifier
+                }
             )
             .background(
                 brush = Brush.verticalGradient(
