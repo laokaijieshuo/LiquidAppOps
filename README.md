@@ -1,85 +1,56 @@
 # Liquid AppOps
 
-A modern Android 13+ AppOps permission manager built with **Jetpack Compose** and **Liquid Glass**
-(real-time background blur + aurora gradients + refractive glass borders + a full motion system),
-powered by Root (`su` / KernelSU).
+Android 13+ 的 AppOps 权限管理器，**液态玻璃**界面 + 全屏动效，基于 Root（KernelSU / Magisk / `su`）。
 
-Developed by **S.Maki**.
+> **本项目是 [AppOpsNext](https://github.com/1zumiii/AppOpsNext) 的衍生作品**，遵循 GPL-3.0。
+> 上游作者：**1zumiii**。本仓库在其数据层与操作字典的基础上，重做了整套界面、动效与交互，
+> 并把权限操作改为 Root 直连 `cmd appops`（上游走 Shizuku）。
 
-## Features
+## 特性
 
-- **Liquid Glass UI**: Dynamic aurora background (`LiquidWallpaperBackground`) paired with real-time
-  blurred translucent glass cards (`LiquidGlassCard` via Haze) and specular edge highlights.
-- **Custom Wallpaper**: Pick any photo from the gallery as the app background, plus 4 built-in
-  themes, a dim layer and a blur-radius slider — everything saved across launches.
-- **Motion System** (`ui/theme/LiquidMotion.kt`):
-  - Staggered list entrance (fade + rise, 28 ms per row, capped at 9 steps)
-  - "Liquid press" feedback — cards and pills compress with a spring rebound instead of a ripple
-  - Sliding glass indicator in the bottom nav (Canvas, interpolated tab position and tint)
-  - Animated screen push/pop (`AnimatedContent` + slide + fade + scale)
-  - Sheen sweep across the key glass surfaces (top bar, nav pill, appearance sheet)
-  - Animated search-field focus glow, animated counts, animated pills and op-mode selectors
-  - Shimmer skeleton while the app list loads
-  - Haptic tick on mode / tab changes
-  - Global on/off switch in the appearance sheet for people who dislike motion
-- **Root AppOps Engine**: Direct execution via `su -c "cmd appops get/set ..."` supporting `allow`,
-  `foreground`, `ignore`, and `deny` modes.
-- **Android 13 & MIUI Support**: Built-in Chinese semantic dictionary for 50+ operations including
-  `READ_CLIPBOARD`, `READ_MEDIA_IMAGES`, `POST_NOTIFICATION`, `RUN_ANY_IN_BACKGROUND`, and
-  MIUI-specific ops (`MIUI_AUTO_START`, MIUI Virtual Permissions).
-- **Behavior Monitor**: Timeline of AppOps accesses, background-runner ranking and a TCP probe,
-  driven by a foreground service.
-- **One-Click Privacy Hardening**: Batch-ignore clipboard reading, unrestricted background
-  execution, wake locks, and device identifier access.
+- **液态玻璃**：预先算一张「整屏模糊壁纸」，每张卡片按自己的屏幕位置裁一块 —— 滚动和转场时磨砂跟着走，
+  不依赖 `RenderEffect` 实时模糊（更省 GPU，也不会出现"糊块定住"）。
+- **自定义壁纸**：相册选图、4 套内置极光主题、压暗与模糊强度可调（实时重建底图）。
+- **自适应配色**：按「压暗后的背景亮度」自动切换深/浅文字，亮壁纸也不怕。
+- **权限优先浏览**：分类 → 权限 → 哪些应用把它设成了允许/忽略/拒绝。
+- **行为监测**：AppOps 访问时间线、后台偷跑排行、TCP 连接探针、前台服务。
+- **诚实的写入校验**：写完回读 `cmd appops get`，成功失败如实报告；未注册的厂商 op（自启动等）折叠成一个入口。
+- **体积**：R8 压缩后 release APK ≈ **2 MB**。
 
-## Build Requirements
+## 构建
 
-- JDK 17+
-- Android SDK (API 34, Build-Tools 34.0.0)
-- Gradle 8.7+
-
-`local.properties` must point at the SDK:
+需要 JDK 17、Android SDK（API 34）。
 
 ```properties
-sdk.dir=D\:\\AndroidDev\\sdk
+# local.properties
+sdk.dir=/path/to/android-sdk
 ```
-
-Then run:
 
 ```bash
-gradle assembleRelease   # signed with the debug keystore, sideload-ready
-gradle assembleDebug     # debug build
+gradle assembleRelease   # 使用调试密钥签名，便于侧载升级
 ```
 
-Output: `app/build/outputs/apk/release/app-release.apk`.
+产物：`app/build/outputs/apk/release/app-release.apk`
 
-## Install
+## 安装
 
 ```bash
 adb install -r app/build/outputs/apk/release/app-release.apk
 ```
 
-Grant root to **Liquid AppOps** in KernelSU / Magisk on first launch, then tap the `无 SU` chip in
-the top bar to re-check.
+首次启动后在 KernelSU / Magisk 里给 **Liquid AppOps** 授予 Root，再点顶栏的 `无 SU` 标签重新检测。
 
-## MIUI / HyperOS 说明（重要）
+## 已知限制
 
-自启动、关联启动、锁屏显示这几项**不是 AppOp**：MIUI/澎湃OS 把它们放在「手机管家 → 应用管理 →
-权限 → 自启动管理」里，由系统安全中心单独维护。`cmd appops set ... MIUI_AUTO_START` 这类命令
-在绝大多数机型上会直接返回 `Unknown operation string`，写不进去。
+- 自启动、关联启动、锁屏显示等 **不是 AppOp**，由 MIUI / 澎湃OS 安全中心维护，任何 AppOps 工具都改不了；
+  应用会把它们折叠成一个入口，点了直接去系统应用详情页。
+- 运行需要 Root；没有 Root 时只能查看，写入会明确报错。
 
-因此本应用的做法是：
+## 免责声明
 
-1. **只显示系统真实注册的 AppOp**，不再凭字典伪造 `MIUI_*` 开关（旧版会凭空造出这些行，
-   点了必然无效）。
-2. 写入后**回读 `cmd appops get` 验证**，成功/失败都如实报告，不再用 root 可用性假装成功。
-3. MIUI 私有权限照常列出来；**每台设备每个 op 只探测一次**（结果落盘，换 ROM/OTA 后自动作废），
-   探测到系统真的不支持时，才把四个模式按钮换成一条直达系统安全中心的窄行。
+修改其他应用的权限存在风险（可能导致应用异常、被系统策略覆盖），请自行评估并承担后果。
+本项目与小米、Google 均无关联。
 
-想自己确认某台机器到底注册了哪些 op：
+## License
 
-```bash
-adb shell su -c "cmd appops get com.tencent.mm"
-```
-
-输出里有没有 `MIUI_AUTO_START` 这样的行，就是答案。
+GPL-3.0，见 [LICENSE](LICENSE)。衍生自 [AppOpsNext](https://github.com/1zumiii/AppOpsNext)（GPL-3.0）。
