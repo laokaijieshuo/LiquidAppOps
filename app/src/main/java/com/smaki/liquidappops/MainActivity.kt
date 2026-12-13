@@ -303,6 +303,17 @@ LiquidNotice.error("图片读取失败，换一张试试")
     val dynamicBlurDp = bgConfig.blurStrengthDp.dp
 
     Box(modifier = Modifier.fillMaxSize()) {
+        // 壁纸只在这里画一次，并且提到页面切换动画之外。
+        // 之前两个页面各自带一份壁纸，交叉淡入淡出时两边都不满不透明，
+        // 底下的深色 Surface 就露出来了 —— 那就是"进/出应用时黑一下"，
+        // 模糊层采到半透明画面则表现为"背后有灰块闪过"。
+        LiquidWallpaperBackground(
+            config = bgConfig,
+            modifier = Modifier
+                .fillMaxSize()
+                .haze(state = bgHazeState)
+        )
+
         AnimatedContent(
             targetState = selectedApp,
             transitionSpec = {
@@ -315,13 +326,13 @@ LiquidNotice.error("图片读取失败，换一张试试")
                         ),
                         initialOffsetX = { it / 12 }
                     ) + fadeIn(tween(220))) togetherWith
-                        (fadeOut(tween(150)) + scaleOut(targetScale = 0.94f, animationSpec = tween(220)))
+                        fadeOut(tween(160))
                 } else {
-                    (fadeIn(tween(220)) + scaleIn(initialScale = 0.94f, animationSpec = tween(220))) togetherWith
+                    fadeIn(tween(220)) togetherWith
                         (slideOutHorizontally(
                             animationSpec = tween(210, easing = FastOutSlowInEasing),
                             targetOffsetX = { it / 12 }
-                        ) + fadeOut(tween(150)))
+                        ) + fadeOut(tween(160)))
                 }
             },
             label = "screen_switch"
@@ -334,13 +345,6 @@ LiquidNotice.error("图片读取失败，换一张试试")
                             .fillMaxSize()
                             .haze(state = topBarHazeState)
                     ) {
-                        LiquidWallpaperBackground(
-                            config = bgConfig,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .haze(state = bgHazeState)
-                        )
-
                         if (mainTab == 0) {
                             val filteredApps = remember(apps, searchQuery, appFilter) {
                                 apps.filter { app ->
@@ -721,13 +725,6 @@ LiquidNotice.error("未获取到 Root，请在 KernelSU / Magisk 里授予本应
                             .fillMaxSize()
                             .haze(state = topBarHazeState)
                     ) {
-                        LiquidWallpaperBackground(
-                            config = bgConfig,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .haze(state = bgHazeState)
-                        )
-
                         if (isLoadingOps) {
                             val shimmer = rememberShimmerBrush()
                             Column(
