@@ -314,31 +314,12 @@ LiquidNotice.error("图片读取失败，换一张试试")
     val dynamicBlurDp = bgConfig.blurStrengthDp.dp
 
     Box(modifier = Modifier.fillMaxSize()) {
-        AnimatedContent(
-            targetState = selectedApp,
-            transitionSpec = {
-                if (targetState != null) {
-                    // 进详情：旧页面**保持不透明**直到被移除，新页面在上层淡入。
-                    // 之前两边同时淡出/淡入，交叉点上两个页面都不满不透明，
-                    // 底下深色 Surface 就会露出来（黑闪），模糊层也采到半透明（灰块）。
-                    (slideInHorizontally(
-                        animationSpec = spring(
-                            dampingRatio = 0.84f,
-                            stiffness = Spring.StiffnessMediumLow
-                        ),
-                        initialOffsetX = { it / 12 }
-                    ) + fadeIn(tween(220))) togetherWith ExitTransition.None
-                } else {
-                    // 返回：列表直接出现（不淡入），详情从上层滑出，全程没有半透明叠加
-                    EnterTransition.None togetherWith (slideOutHorizontally(
-                            animationSpec = tween(210, easing = FastOutSlowInEasing),
-                            targetOffsetX = { it / 12 }
-                        ) + fadeOut(tween(210)))
-                }
-            },
-            label = "screen_switch"
-        ) { currentApp ->
-            if (currentApp == null) {
+        // 进出应用采用直接切换，不做整屏过渡动画。
+        // 原因：两个页面各自带一份壁纸 + Haze 离屏模糊层，任何"两页同时在场"的过渡
+        // （交叉淡化、旧页滞留）都会让模糊层在销毁前多画一帧，且交叉点上会透出底色。
+        // 直接切换从根源上没有这两类问题，代价是少了推进动画。
+        val currentApp = selectedApp
+        if (currentApp == null) {
                 Box(modifier = Modifier.fillMaxSize()) {
                     // 底层与滚动列表容器（作为顶栏与底栏的 Haze 实时折射采样源）
                     Box(
@@ -950,7 +931,6 @@ LiquidNotice.success("已忽略 $count 项高敏后台与剪贴板权限")
                     }
                 }
             }
-        }
 
         // 液态玻璃外观与壁纸自定义弹窗
         AnimatedVisibility(
