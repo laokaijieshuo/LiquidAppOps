@@ -125,8 +125,10 @@ object LiquidBackdrop {
         }
         // 先压暗、再模糊：玻璃里看到的应该是"压暗之后的背景"，
         // 否则亮壁纸下玻璃仍然发白，和外面已经压暗的背景对不上。
-        if (dimAlpha > 0.001f) {
-            val keep = (1f - dimAlpha.coerceIn(0f, 0.9f))
+        run {
+            // 模糊会把高光平均掉，玻璃看起来会比原壁纸暗一点；这里补 5% 亮度抵消，
+            // 让"压暗 0%"时的玻璃和壁纸亮度基本一致。
+            val keep = (1f - dimAlpha.coerceIn(0f, 0.9f)) * 1.05f
             val factor = (keep * 256).toInt().coerceIn(0, 256)
             for (i in pixels.indices) {
                 val p = pixels[i]
