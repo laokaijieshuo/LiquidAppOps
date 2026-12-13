@@ -115,7 +115,9 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -207,6 +209,10 @@ LiquidNotice.error("图片读取失败，换一张试试")
     var searchQuery by remember { mutableStateOf("") }
     var searchFocused by remember { mutableStateOf(false) }
     var appFilter by remember { mutableIntStateOf(0) } // 0=全部 1=用户应用 2=系统应用
+
+    val density = LocalDensity.current
+    // 详情页顶栏真实高度：先给个保守初值，测到后再精确留位
+    var detailHeaderHeight by remember { mutableStateOf(150.dp) }
 
     var selectedApp by remember { mutableStateOf<AppInfoItem?>(null) }
     var appOpsList by remember { mutableStateOf<List<AppOpItem>>(emptyList()) }
@@ -675,7 +681,7 @@ LiquidNotice.error("未获取到 Root，请在 KernelSU / Magisk 里授予本应
                             Column(
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .padding(top = statusBarPad + 168.dp, start = 16.dp, end = 16.dp),
+                                    .padding(top = statusBarPad + 22.dp + detailHeaderHeight, start = 16.dp, end = 16.dp),
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 repeat(5) {
@@ -686,7 +692,7 @@ LiquidNotice.error("未获取到 Root，请在 KernelSU / Magisk 里授予本应
                             LazyColumn(
                                 modifier = Modifier.fillMaxSize(),
                                 contentPadding = PaddingValues(
-                                    top = statusBarPad + 168.dp,
+                                    top = statusBarPad + 22.dp + detailHeaderHeight,
                                     bottom = navBarPad + 28.dp,
                                     start = 16.dp,
                                     end = 16.dp
@@ -761,6 +767,12 @@ LiquidNotice.error("这台设备没有直接跳转该设置页的入口")
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(top = statusBarPad + 10.dp, start = 16.dp, end = 16.dp)
+                            // 顶栏高度随内容（字体大小、长包名）变化，量出来再给列表留位，
+                            // 避免写死数值不是压住列表就是空一大截
+                            .onGloballyPositioned { coordinates ->
+                                val measured = with(density) { coordinates.size.height.toDp() }
+                                if (measured > 0.dp) detailHeaderHeight = measured
+                            }
                     ) {
                         LiquidGlassCard(
                             hazeState = topBarHazeState,
