@@ -237,7 +237,7 @@ object RootAppOpsRepository {
     private const val SUPPORT_FINGERPRINT = "rom_fingerprint"
     private const val SUPPORT_SCHEMA = "cache_schema"
     /** 探测逻辑一变就 +1，旧结论自动作废，避免沿用上一版的错误判断。 */
-    private const val SUPPORT_SCHEMA_VERSION = 2
+    private const val SUPPORT_SCHEMA_VERSION = 3
 
     private val opSupportCache = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
     private val probeMutex = kotlinx.coroutines.sync.Mutex()
@@ -295,9 +295,16 @@ object RootAppOpsRepository {
             val probePackage = ownPackage ?: return@withLock true
             val set = execRoot("cmd appops set $probePackage $opName ignore")
             val text = set.stdout + "\n" + set.stderr
-            val supported = if (text.contains("Unknown operation", ignoreCase = true)) {
-                false
-            } else {
+            if (text.contains("Unknown operation", ignoreCase = true)) {
+                rememberSupport(opName, false)
+                return@withLock false
+            }
+            // 命令没跑成（没授权 Root 等）就当作"未知"，不要落盘成"不支持"，
+            // 否则一旦没 Root，所有厂商权限都会被永久误标成不支持。
+            if (set.exitCode != 0) {
+                return@withLock true
+            }
+            val supported = run {
                 val listed = parseOpsOutput(execRoot("cmd appops get $probePackage").stdout)
                     .containsKey(opName)
                 if (listed) {
@@ -514,22 +521,27 @@ object RootAppOpsRepository {
             }
             return OpWriteResult(ok = false, unsupported = true, detail = hint)
         }
-        if (set.exitCode != 0 && combined.isBlank()) {
-            return OpWriteResult(ok = false, detail = "命令执行失败（退出码 ${set.exitCode}）")
+
+        // 命令压根没跑起来（最常见的就是 Root 没授权）—— 这跟"机型不支持"是两回事，
+        // 必须分开报，否则整个列表都会被误判成"没有注册该 OPS"。
+        if (set.exitCode != 0) {
+            val denied = combined.contains("denied", true) ||
+                combined.contains("not allowed", true) ||
+                combined.contains("permission", true) ||
+                combined.isBlank()
+            val reason = if (denied) {
+                "没有拿到 Root 权限：su 执行失败。请到 KernelSU / Magisk 里授予本应用权限，再点顶栏的 ROOT 标签重新检测。"
+            } else {
+                "命令执行失败：${combined.take(160)}"
+            }
+            return OpWriteResult(ok = false, detail = reason)
         }
 
         val actual = readOpsRaw(packageName)[opName]?.mode
         return when {
             actual == mode -> OpWriteResult(ok = true, detail = "已生效")
-            actual == null -> {
-                // 写进去了但系统连条目都不存 —— 说明这个 op 根本没被系统接受
-                rememberSupport(opName, false)
-                OpWriteResult(
-                    ok = false,
-                    unsupported = true,
-                    detail = "系统没有保存这个权限，说明该机型并不支持它"
-                )
-            }
+            // 有些 ROM 不在 get 里回传这类条目，但这不代表写入失败，更不能据此判定"不支持"
+            actual == null -> OpWriteResult(ok = true, detail = "已执行，系统未回传该项状态")
             else -> OpWriteResult(
                 ok = false,
                 detail = "系统没有接受写入（设置 ${mode.label}，读回 ${actual.label}）"
@@ -573,6 +585,20 @@ object RootAppOpsRepository {
         val res = execRoot(cmds.joinToString(" ; "))
         val combined = (res.stdout + "\n" + res.stderr).trim()
         val unsupported = combined.contains("Unknown operation", ignoreCase = true)
+        if (res.exitCode != 0 && !unsupported) {
+            val denied = combined.contains("denied", true) ||
+                combined.contains("not allowed", true) ||
+                combined.contains("permission", true) ||
+                combined.isBlank()
+            return OpWriteResult(
+                ok = false,
+                detail = if (denied) {
+                    "没有拿到 Root 权限：su 执行失败。请到 KernelSU / Magisk 里授予本应用权限后重试。"
+                } else {
+                    "命令执行失败：${combined.take(160)}"
+                }
+            )
+        }
         val actual = readOpsRaw(packageName)["MANAGE_EXTERNAL_STORAGE"]?.mode
         return when {
             unsupported -> OpWriteResult(false, true, "该系统不认识 MANAGE_EXTERNAL_STORAGE")
