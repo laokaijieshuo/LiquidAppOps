@@ -252,6 +252,12 @@ LiquidNotice.error("图片读取失败，换一张试试")
     var detailHeaderHeight by remember { mutableStateOf(150.dp) }
 
     var selectedApp by remember { mutableStateOf<AppInfoItem?>(null) }
+    // 退出详情时 selectedApp 会立刻变成 null，但覆盖层还要滑出去，
+    // 所以单独记住"最后打开的应用"，保证退场动画里内容还在。
+    var lastDetailApp by remember { mutableStateOf<AppInfoItem?>(null) }
+    LaunchedEffect(selectedApp) {
+        if (selectedApp != null) lastDetailApp = selectedApp
+    }
     var appOpsList by remember { mutableStateOf<List<AppOpItem>>(emptyList()) }
     var isLoadingOps by remember { mutableStateOf(false) }
     var selectedCategory by remember { mutableStateOf("全部") }
@@ -314,12 +320,12 @@ LiquidNotice.error("图片读取失败，换一张试试")
     val dynamicBlurDp = bgConfig.blurStrengthDp.dp
 
     Box(modifier = Modifier.fillMaxSize()) {
-        // 进出应用采用直接切换，不做整屏过渡动画。
-        // 原因：两个页面各自带一份壁纸 + Haze 离屏模糊层，任何"两页同时在场"的过渡
-        // （交叉淡化、旧页滞留）都会让模糊层在销毁前多画一帧，且交叉点上会透出底色。
-        // 直接切换从根源上没有这两类问题，代价是少了推进动画。
-        val currentApp = selectedApp
-        if (currentApp == null) {
+        // 进出应用用「整屏平移」而不是交叉淡化：两个页面全程都是不透明的，
+        // 一左一右恰好拼满屏幕，任何一帧都不会露出底色，也不会出现半透明叠加。
+        // 列表页常驻在底层，详情页作为覆盖层滑进来。
+        // 这样任何一帧屏幕都是被填满的：左边露出的是同一个列表页，不会出现
+        // "两页各带一份壁纸、中间露底色" 的黑缝和残影。
+        Box(modifier = Modifier.fillMaxSize()) {
                 Box(modifier = Modifier.fillMaxSize()) {
                     // 底层与滚动列表容器（作为顶栏与底栏的 Haze 实时折射采样源）
                     Box(
@@ -697,7 +703,20 @@ LiquidNotice.error("未获取到 Root，请在 KernelSU / Magisk 里授予本应
                         }
                     }
                 }
-            } else {
+        }
+
+        // 详情页覆盖层：从右滑入，退出时滑回右边。列表始终在下面，所以画面不会露底。
+        AnimatedVisibility(
+            visible = selectedApp != null,
+            enter = slideInHorizontally(
+                animationSpec = tween(300, easing = FastOutSlowInEasing)
+            ) { it },
+            exit = slideOutHorizontally(
+                animationSpec = tween(300, easing = FastOutSlowInEasing)
+            ) { it }
+        ) {
+            val detailApp = lastDetailApp
+            if (detailApp != null) {
                 // 单应用权限详情页
                 val categories = remember(appOpsList) {
                     listOf("全部") + appOpsList.map { it.category }.distinct()
@@ -759,12 +778,12 @@ LiquidNotice.error("未获取到 Root，请在 KernelSU / Magisk 里授予本应
                                         onSelectMode = { newMode ->
                                             scope.launch {
                                                 val result = RootAppOpsRepository.setAppOpModeDetailed(
-                                                    currentApp.packageName,
+                                                    detailApp.packageName,
                                                     op.opName,
                                                     newMode
                                                 )
                                                 // 无论成败都以系统回读结果为准重绘，不做“乐观更新”
-                                                appOpsList = RootAppOpsRepository.getAppOpsForPackage(currentApp.packageName)
+                                                appOpsList = RootAppOpsRepository.getAppOpsForPackage(detailApp.packageName)
                                                 val toast = when {
                                                     result.ok && result.detail == "已生效" -> "已生效"
                                                     result.ok -> result.detail
@@ -773,7 +792,7 @@ LiquidNotice.error("未获取到 Root，请在 KernelSU / Magisk 里授予本应
                                                 }
 if (result.ok) LiquidNotice.success(toast) else LiquidNotice.error(toast)
                                                 if (result.unsupported && !isMiuiFamily()) {
-                                                    openAppSystemSettings(context, currentApp.packageName)
+                                                    openAppSystemSettings(context, detailApp.packageName)
                                                 }
                                             }
                                         },
@@ -781,7 +800,7 @@ if (result.ok) LiquidNotice.success(toast) else LiquidNotice.error(toast)
                                             try {
                                                 val intent = Intent(
                                                     Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
-                                                    Uri.parse("package:${currentApp.packageName}")
+                                                    Uri.parse("package:${detailApp.packageName}")
                                                 )
                                                 context.startActivity(intent)
                                             } catch (_: Exception) {
@@ -789,7 +808,7 @@ if (result.ok) LiquidNotice.success(toast) else LiquidNotice.error(toast)
                                             }
                                         },
                                         onOpenVendorSettings = {
-                                            if (!openMiuiAutostart(context, currentApp.packageName)) {
+                                            if (!openMiuiAutostart(context, detailApp.packageName)) {
                                                 LiquidNotice.error("没找到系统自启动管理页，已退回应用详情")
                                             }
                                         }
@@ -840,11 +859,11 @@ if (result.ok) LiquidNotice.success(toast) else LiquidNotice.error(toast)
                                         onClick = { selectedApp = null }
                                     )
                                     Spacer(modifier = Modifier.width(10.dp))
-                                    AppIconBadge(app = currentApp, sizeDp = 38)
+                                    AppIconBadge(app = detailApp, sizeDp = 38)
                                     Spacer(modifier = Modifier.width(10.dp))
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
-                                            text = currentApp.appName,
+                                            text = detailApp.appName,
                                             color = LiquidPalette.TextPrimary,
                                             fontSize = 16.sp,
                                             fontWeight = FontWeight.Bold,
@@ -852,7 +871,7 @@ if (result.ok) LiquidNotice.success(toast) else LiquidNotice.error(toast)
                                             overflow = TextOverflow.Ellipsis
                                         )
                                         Text(
-                                            text = "${currentApp.packageName} · UID ${currentApp.uid}",
+                                            text = "${detailApp.packageName} · UID ${detailApp.uid}",
                                             color = LiquidPalette.TextMuted,
                                             fontSize = 11.sp,
                                             maxLines = 1,
@@ -863,7 +882,7 @@ if (result.ok) LiquidNotice.success(toast) else LiquidNotice.error(toast)
                                         icon = Icons.Rounded.Refresh,
                                         contentDescription = "刷新权限状态",
                                         tint = LiquidPalette.CyanGlow,
-                                        onClick = { openAppDetails(currentApp, resetCategory = false) }
+                                        onClick = { openAppDetails(detailApp, resetCategory = false) }
                                     )
                                 }
 
@@ -886,9 +905,9 @@ if (result.ok) LiquidNotice.success(toast) else LiquidNotice.error(toast)
                                         .border(1.dp, Color.White.copy(alpha = 0.32f), RoundedCornerShape(13.dp))
                                         .clickable {
                                             scope.launch {
-                                                val count = RootAppOpsRepository.applyPrivacyHardeningPreset(currentApp.packageName)
+                                                val count = RootAppOpsRepository.applyPrivacyHardeningPreset(detailApp.packageName)
 LiquidNotice.success("已忽略 $count 项高敏后台与剪贴板权限")
-                                                appOpsList = RootAppOpsRepository.getAppOpsForPackage(currentApp.packageName)
+                                                appOpsList = RootAppOpsRepository.getAppOpsForPackage(detailApp.packageName)
                                             }
                                         }
                                         .padding(vertical = 9.dp, horizontal = 12.dp)
@@ -931,6 +950,7 @@ LiquidNotice.success("已忽略 $count 项高敏后台与剪贴板权限")
                     }
                 }
             }
+        }
 
         // 液态玻璃外观与壁纸自定义弹窗
         AnimatedVisibility(
