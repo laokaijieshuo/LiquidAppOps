@@ -348,7 +348,20 @@ LiquidNotice.error("图片读取失败，换一张试试")
         // 列表页常驻在底层，详情页作为覆盖层滑进来。
         // 这样任何一帧屏幕都是被填满的：左边露出的是同一个列表页，不会出现
         // "两页各带一份壁纸、中间露底色" 的黑缝和残影。
-        Box(modifier = Modifier.fillMaxSize()) {
+        // 进详情时列表整体向左推出、详情从右侧推进；返回时反向。
+        val listShift by animateFloatAsState(
+            targetValue = if (selectedApp != null) 1f else 0f,
+            animationSpec = tween(300, easing = FastOutSlowInEasing),
+            label = "list_shift"
+        )
+        val screenWidthPx = with(density) {
+            androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.dp.toPx()
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer { translationX = -listShift * screenWidthPx }
+        ) {
                 Box(modifier = Modifier.fillMaxSize()) {
                     // 底层与滚动列表容器（作为顶栏与底栏的 Haze 实时折射采样源）
                     Box(
@@ -822,20 +835,6 @@ LiquidNotice.error("未获取到 Root，请在 KernelSU / Magisk 里授予本应
                                 ),
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                if (systemManagedOps.isNotEmpty()) {
-                                    item(key = "system_managed_entry") {
-                                        SystemManagedEntryRow(
-                                            hazeState = bgHazeState,
-                                            count = systemManagedOps.size,
-                                            motionEnabled = bgConfig.motionEnabled && revealWindow,
-                                            onClick = {
-                                                if (!openAppSystemSettings(context, detailApp.packageName)) {
-                                                    LiquidNotice.error("这台设备没有可打开的应用详情页")
-                                                }
-                                            }
-                                        )
-                                    }
-                                }
                                 itemsIndexed(
                                     items = visibleOps,
                                     key = { _, op -> op.opName }
@@ -886,6 +885,22 @@ if (result.ok) LiquidNotice.success(toast) else LiquidNotice.error(toast)
                                             }
                                         }
                                     )
+                                }
+                                // 系统管的权限收成一个大按钮，放在列表最后；
+                                // 只在「全部」里出现，切到具体分类时不打扰
+                                if (systemManagedOps.isNotEmpty() && selectedCategory == "全部") {
+                                    item(key = "system_managed_entry") {
+                                        SystemManagedEntryRow(
+                                            hazeState = bgHazeState,
+                                            count = systemManagedOps.size,
+                                            motionEnabled = bgConfig.motionEnabled && revealWindow,
+                                            onClick = {
+                                                if (!openAppSystemSettings(context, detailApp.packageName)) {
+                                                    LiquidNotice.error("这台设备没有可打开的应用详情页")
+                                                }
+                                            }
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -1044,32 +1059,22 @@ LiquidNotice.success("已忽略 $count 项高敏后台与剪贴板权限")
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.68f))
+                    .background(Color.Black.copy(alpha = 0.45f))
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null
                     ) { showAppearanceSheet = false }
                     .padding(horizontal = 20.dp)
             ) {
-                // 弹窗底板不再依赖实时模糊：它下面只有一层遮罩，模糊本来看不出效果，
-                // 反而会在退场时留下残影。改成实心深色渐变 + 描边，文字对比度稳定。
-                Box(
+                // 弹窗底板：用和其他玻璃卡片同一套「模糊底图 + 浅色罩」材质
+                LiquidGlassCard(
+                    hazeState = bgHazeState,
+                    shape = RoundedCornerShape(28.dp),
+                    cornerRadiusDp = 28.dp,
+                    blurRadius = 24.dp,
+                    tintAlpha = 0.20f,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(28.dp))
-                        .background(
-                            Brush.verticalGradient(
-                                listOf(
-                                    Color(0xF2161D31),
-                                    Color(0xF2090C16)
-                                )
-                            )
-                        )
-                        .border(
-                            1.dp,
-                            Color.White.copy(alpha = 0.16f),
-                            RoundedCornerShape(28.dp)
-                        )
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null
@@ -2125,17 +2130,19 @@ private fun PermissionBrowserSheet(
         contentAlignment = Alignment.Center,
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.68f))
+            .background(Color.Black.copy(alpha = 0.45f))
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onDismiss() }
             .padding(horizontal = 18.dp)
     ) {
-        Box(
+        LiquidGlassCard(
+            hazeState = HazeState(),
+            shape = RoundedCornerShape(28.dp),
+            cornerRadiusDp = 28.dp,
+            blurRadius = 24.dp,
+            tintAlpha = 0.20f,
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(max = 640.dp)
-                .clip(RoundedCornerShape(28.dp))
-                .background(Brush.verticalGradient(listOf(Color(0xF2161D31), Color(0xF2090C16))))
-                .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(28.dp))
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
         ) {
             Column(modifier = Modifier.padding(18.dp)) {
