@@ -189,6 +189,14 @@ fun LiquidGlassCard(
      * 在退场动画里残留（那就是"关掉调色盘后留一块模糊方块"的来源）。
      */
     blur: Boolean = true,
+    /**
+     * 深色实底：给「浮在滚动内容之上」的顶栏/底栏用。
+     *
+     * 这类浮层如果靠实时模糊内容来遮盖下方文字，Haze 会把模糊层的绘制溢出到卡片
+     * 下边缘，形成一条不会随滚动移动的糊带（已在真机与模拟器上复现）。
+     * 改用一层半透明深色底 + 描边，外观依然是烟熏玻璃，但不会再有溢出。
+     */
+    darkBase: Boolean = false,
     content: @Composable BoxScope.() -> Unit
 ) {
     Box(
@@ -214,13 +222,23 @@ fun LiquidGlassCard(
                 }
             )
             .background(
-                brush = Brush.verticalGradient(
-                    colors = listOf(
-                        Color.White.copy(alpha = tintAlpha + 0.05f),
-                        Color.White.copy(alpha = tintAlpha * 0.55f),
-                        accentGlow.copy(alpha = 0.05f)
+                brush = if (darkBase) {
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            Color(0xF21C2438),
+                            Color(0xF2101626),
+                            Color(0xF20A0E1A)
+                        )
                     )
-                )
+                } else {
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = tintAlpha + 0.05f),
+                            Color.White.copy(alpha = tintAlpha * 0.55f),
+                            accentGlow.copy(alpha = 0.05f)
+                        )
+                    )
+                }
             )
             .border(
                 width = 1.dp,
