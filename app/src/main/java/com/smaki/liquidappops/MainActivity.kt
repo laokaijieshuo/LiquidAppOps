@@ -112,6 +112,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -674,7 +675,7 @@ LiquidNotice.error("未获取到 Root，请在 KernelSU / Magisk 里授予本应
                             Column(
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .padding(top = statusBarPad + 214.dp, start = 16.dp, end = 16.dp),
+                                    .padding(top = statusBarPad + 168.dp, start = 16.dp, end = 16.dp),
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 repeat(5) {
@@ -685,7 +686,7 @@ LiquidNotice.error("未获取到 Root，请在 KernelSU / Magisk 里授予本应
                             LazyColumn(
                                 modifier = Modifier.fillMaxSize(),
                                 contentPadding = PaddingValues(
-                                    top = statusBarPad + 214.dp,
+                                    top = statusBarPad + 168.dp,
                                     bottom = navBarPad + 28.dp,
                                     start = 16.dp,
                                     end = 16.dp
@@ -783,19 +784,12 @@ LiquidNotice.error("这台设备没有直接跳转该设置页的入口")
                                     verticalAlignment = Alignment.CenterVertically,
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
-                                    IconButton(
-                                        onClick = { selectedApp = null },
-                                        modifier = Modifier
-                                            .size(36.dp)
-                                            .clip(CircleShape)
-                                            .background(Color.White.copy(alpha = 0.14f))
-                                    ) {
-                                        Icon(
-                                            Icons.AutoMirrored.Rounded.ArrowBack,
-                                            contentDescription = "返回",
-                                            tint = LiquidPalette.TextPrimary
-                                        )
-                                    }
+                                    GlassIconButton(
+                                        icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                                        contentDescription = "返回",
+                                        tint = LiquidPalette.TextPrimary,
+                                        onClick = { selectedApp = null }
+                                    )
                                     Spacer(modifier = Modifier.width(10.dp))
                                     AppIconBadge(app = currentApp, sizeDp = 38)
                                     Spacer(modifier = Modifier.width(10.dp))
@@ -816,25 +810,12 @@ LiquidNotice.error("这台设备没有直接跳转该设置页的入口")
                                             overflow = TextOverflow.Ellipsis
                                         )
                                     }
-                                    IconButton(
-                                        onClick = { showAppearanceSheet = true },
-                                        modifier = Modifier
-                                            .size(36.dp)
-                                            .clip(CircleShape)
-                                            .background(Color.White.copy(alpha = 0.14f))
-                                    ) {
-                                        Icon(Icons.Rounded.Palette, contentDescription = "换背景", tint = LiquidPalette.CyanGlow)
-                                    }
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    IconButton(
-                                        onClick = { openAppDetails(currentApp) },
-                                        modifier = Modifier
-                                            .size(36.dp)
-                                            .clip(CircleShape)
-                                            .background(Color.White.copy(alpha = 0.14f))
-                                    ) {
-                                        Icon(Icons.Rounded.Refresh, contentDescription = "刷新", tint = LiquidPalette.CyanGlow)
-                                    }
+                                    GlassIconButton(
+                                        icon = Icons.Rounded.Refresh,
+                                        contentDescription = "刷新权限状态",
+                                        tint = LiquidPalette.CyanGlow,
+                                        onClick = { openAppDetails(currentApp) }
+                                    )
                                 }
 
                                 Spacer(modifier = Modifier.height(10.dp))
@@ -1285,6 +1266,34 @@ private fun BottomNavPillItem(
             fontSize = 13.sp,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
             maxLines = 1
+        )
+    }
+}
+
+/** 统一的玻璃圆形小按钮：有底色、有描边、按下会弹性回缩。 */
+@Composable
+private fun GlassIconButton(
+    icon: ImageVector,
+    contentDescription: String,
+    tint: Color,
+    sizeDp: Int = 34,
+    iconSizeDp: Int = 17,
+    onClick: () -> Unit
+) {
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .size(sizeDp.dp)
+            .clip(CircleShape)
+            .background(Color.White.copy(alpha = 0.10f))
+            .border(1.dp, Color.White.copy(alpha = 0.20f), CircleShape)
+            .liquidPress(scaleDown = 0.92f, onClick = onClick)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = tint,
+            modifier = Modifier.size(iconSizeDp.dp)
         )
     }
 }
