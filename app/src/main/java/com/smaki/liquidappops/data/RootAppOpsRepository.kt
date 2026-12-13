@@ -19,6 +19,13 @@ object RootAppOpsRepository {
 
     data class CmdResult(val exitCode: Int, val stdout: String, val stderr: String)
 
+    /** 一次 AppOps 写入的真实结果：是否生效 + 给用户看的失败原因。 */
+    data class OpWriteResult(
+        val ok: Boolean,
+        val unsupported: Boolean = false,
+        val detail: String = ""
+    )
+
     private val opDict = mapOf(
         // 位置与轨迹
         "COARSE_LOCATION" to ("粗略定位 (网络/基站)" to "位置与轨迹"),
@@ -170,6 +177,36 @@ object RootAppOpsRepository {
         "MIUI_GET_INSTALLED_APPS" to ("读取应用列表" to "隐私与剪贴板")
     )
 
+    /**
+     * 系统必然存在、即便没有调用记录也要显示出来的标准操作。
+     * 注意：这里刻意不包含 MIUI_* 私有项 —— 厂商没注册就不能伪造开关。
+     */
+    private val essentialOps = listOf(
+        "MANAGE_EXTERNAL_STORAGE",
+        "READ_EXTERNAL_STORAGE",
+        "WRITE_EXTERNAL_STORAGE",
+        "READ_MEDIA_IMAGES",
+        "READ_MEDIA_VIDEO",
+        "READ_MEDIA_AUDIO",
+        "READ_CLIPBOARD",
+        "WRITE_CLIPBOARD",
+        "FINE_LOCATION",
+        "COARSE_LOCATION",
+        "CAMERA",
+        "RECORD_AUDIO",
+        "POST_NOTIFICATION",
+        "RUN_ANY_IN_BACKGROUND",
+        "RUN_IN_BACKGROUND",
+        "WAKE_LOCK",
+        "SYSTEM_ALERT_WINDOW",
+        "REQUEST_INSTALL_PACKAGES",
+        "READ_CONTACTS",
+        "READ_PHONE_STATE"
+    )
+
+    /** 厂商自管、无法通过 AppOps 修改的权限（只能在系统安全中心里手动开关）。 */
+    fun isVendorManagedOp(opName: String): Boolean = opName.startsWith("MIUI_")
+
     private val tokenWords = mapOf(
         "READ" to "读取",
         "WRITE" to "写入",
@@ -279,57 +316,35 @@ object RootAppOpsRepository {
         return bitmap
     }
 
-    suspend fun getAppOpsForPackage(packageName: String): List<AppOpItem> {
-        val res = execRoot("cmd appops get $packageName")
-        val lines = res.stdout.lines()
-        val parsedMap = LinkedHashMap<String, AppOpItem>()
-
-        val regex = Regex("""^(?:Uid mode:\s*)?([A-Z0-9_]+):\s*([a-zA-Z0-9_]+)(?:;\s*(.*))?$""")
-
-        for (rawLine in lines) {
+    /** 只解析系统真实返回的条目，绝不凭字典臆造不存在的 AppOp。 */
+    private fun parseOpsOutput(stdout: String): LinkedHashMap<String, AppOpItem> {
+        val parsed = LinkedHashMap<String, AppOpItem>()
+        val regex = Regex("""^(?:Uid mode:\s*)?([A-Za-z0-9_]+):\s*([a-zA-Z0-9_]+)(?:;\s*(.*))?$""")
+        for (rawLine in stdout.lines()) {
             val line = rawLine.trim()
             if (line.isEmpty() || line.startsWith("Package ") || line.startsWith("No operations")) continue
             val match = regex.find(line) ?: continue
             val opName = match.groupValues[1]
-            val modeRaw = match.groupValues[2]
-            val extra = match.groupValues[3]
             val (title, category) = opDict[opName] ?: (smartTranslateOp(opName) to guessCategory(opName))
-            parsedMap[opName] = AppOpItem(
+            parsed[opName] = AppOpItem(
                 opName = opName,
                 title = title,
                 category = category,
-                mode = OpMode.fromRaw(modeRaw),
-                lastAccessInfo = translateExtraInfo(extra)
+                mode = OpMode.fromRaw(match.groupValues[2]),
+                lastAccessInfo = translateExtraInfo(match.groupValues[3])
             )
         }
+        return parsed
+    }
 
-        // 确保高频核心操作与 MIUI 关联启动/自启动始终置顶可见，即使尚未产生调用记录
-        val essentialOps = listOf(
-            "MIUI_SERVICE_COMPONENT",
-            "MIUI_AUTO_START",
-            "MIUI_BACKGROUND_START_ACTIVITY",
-            "MIUI_SHOW_WHEN_LOCKED",
-            "MANAGE_EXTERNAL_STORAGE",
-            "READ_EXTERNAL_STORAGE",
-            "WRITE_EXTERNAL_STORAGE",
-            "READ_MEDIA_IMAGES",
-            "READ_MEDIA_VIDEO",
-            "READ_MEDIA_AUDIO",
-            "READ_CLIPBOARD",
-            "WRITE_CLIPBOARD",
-            "FINE_LOCATION",
-            "COARSE_LOCATION",
-            "CAMERA",
-            "RECORD_AUDIO",
-            "POST_NOTIFICATION",
-            "RUN_ANY_IN_BACKGROUND",
-            "RUN_IN_BACKGROUND",
-            "WAKE_LOCK",
-            "SYSTEM_ALERT_WINDOW",
-            "REQUEST_INSTALL_PACKAGES",
-            "READ_CONTACTS",
-            "READ_PHONE_STATE"
-        )
+    private suspend fun readOpsRaw(packageName: String): LinkedHashMap<String, AppOpItem> =
+        parseOpsOutput(execRoot("cmd appops get $packageName").stdout)
+
+    suspend fun getAppOpsForPackage(packageName: String): List<AppOpItem> {
+        val parsedMap = readOpsRaw(packageName)
+
+        // 兜底补全“标准 AppOps”里没被系统写过的核心项（Android 13+ 必然存在）。
+        // MIUI_* 这类厂商私有项绝不伪造：系统没注册就不显示，避免给出点了没反应的假开关。
         for (opName in essentialOps) {
             if (!parsedMap.containsKey(opName)) {
                 val (title, category) = opDict[opName] ?: (smartTranslateOp(opName) to guessCategory(opName))
@@ -342,51 +357,67 @@ object RootAppOpsRepository {
                 )
             }
         }
-
         return parsedMap.values.toList()
     }
 
-    suspend fun setAppOpMode(packageName: String, opName: String, mode: OpMode): Boolean {
+    /**
+     * 写入一个 AppOp，并**回读系统状态**确认真的生效。
+     *
+     * 这里修掉了旧实现三个致命问题：
+     * 1. 每条命令都带 `|| true` / `2>/dev/null`，退出码永远是 0，失败被完全吞掉；
+     * 2. 最后用 `|| checkRootAvailable()` 兜底，只要 root 正常就报告“成功”，等于骗人；
+     * 3. `--uid <包名>` 和 `10008` 这类数字操作码是无效语法（--uid 后面必须是数字 UID，
+     *    appops 也只认操作名字符串），写进去必然失败。
+     */
+    suspend fun setAppOpModeDetailed(packageName: String, opName: String, mode: OpMode): OpWriteResult {
         if (opName == "MANAGE_EXTERNAL_STORAGE") {
-            return setManageAllFilesAccess(packageName, mode)
+            return setManageAllFilesAccessDetailed(packageName, mode)
         }
-        val cmds = mutableListOf<String>()
-        // 同时按操作名和 UID 写入，兼容 Android 13 / MIUI 14 的包级与 UID 级 AppOps 策略
-        cmds.add("(cmd appops set $packageName $opName ${mode.cliValue} 2>/dev/null || appops set $packageName $opName ${mode.cliValue} 2>/dev/null)")
-        cmds.add("(cmd appops set --uid $packageName $opName ${mode.cliValue} 2>/dev/null || true)")
 
-        // MIUI 关联启动 / 自启动同步兼容数字操作码 (10008=自启动, 10023=关联启动/服务组件)
-        if (opName == "MIUI_AUTO_START") {
-            cmds.add("(cmd appops set $packageName 10008 ${mode.cliValue} 2>/dev/null || true)")
-            cmds.add("(cmd appops set --uid $packageName 10008 ${mode.cliValue} 2>/dev/null || true)")
-        } else if (opName == "MIUI_SERVICE_COMPONENT") {
-            cmds.add("(cmd appops set $packageName 10023 ${mode.cliValue} 2>/dev/null || true)")
-            cmds.add("(cmd appops set --uid $packageName 10023 ${mode.cliValue} 2>/dev/null || true)")
-        }
-        val res = execRoot(cmds.joinToString(" ; "))
-        if (mode == OpMode.ALLOW) {
-            when (opName) {
-                "READ_EXTERNAL_STORAGE" -> execRoot("pm grant $packageName android.permission.READ_EXTERNAL_STORAGE 2>/dev/null || true")
-                "WRITE_EXTERNAL_STORAGE" -> execRoot("pm grant $packageName android.permission.WRITE_EXTERNAL_STORAGE 2>/dev/null || true")
-                "READ_MEDIA_IMAGES" -> execRoot("pm grant $packageName android.permission.READ_MEDIA_IMAGES 2>/dev/null || true")
-                "READ_MEDIA_VIDEO" -> execRoot("pm grant $packageName android.permission.READ_MEDIA_VIDEO 2>/dev/null || true")
-                "READ_MEDIA_AUDIO" -> execRoot("pm grant $packageName android.permission.READ_MEDIA_AUDIO 2>/dev/null || true")
+        val set = execRoot("cmd appops set $packageName $opName ${mode.cliValue}")
+        val combined = (set.stdout + "\n" + set.stderr).trim()
+
+        if (combined.contains("Unknown operation", ignoreCase = true)) {
+            val hint = if (opName.startsWith("MIUI_")) {
+                "这台机型没有注册 $opName 这个 AppOp。MIUI / 澎湃OS 的自启动、关联启动、锁屏显示由「手机管家 → 应用管理 → 权限」维护，不在 AppOps 体系里，任何 AppOps 工具都改不了。"
+            } else {
+                "当前系统不认识 $opName 这个 AppOp，可能已被厂商移除。"
             }
+            return OpWriteResult(ok = false, unsupported = true, detail = hint)
         }
-        return res.exitCode == 0 || checkRootAvailable()
+        if (set.exitCode != 0 && combined.isBlank()) {
+            return OpWriteResult(ok = false, detail = "命令执行失败（退出码 ${set.exitCode}）")
+        }
+
+        val actual = readOpsRaw(packageName)[opName]?.mode
+        return when {
+            actual == mode -> OpWriteResult(ok = true, detail = "已生效")
+            actual == null -> OpWriteResult(ok = true, detail = "已写入，系统未回传该条目")
+            else -> OpWriteResult(
+                ok = false,
+                detail = "系统没有接受写入（设置 ${mode.label}，读回 ${actual.label}）"
+            )
+        }
     }
+
+    suspend fun setAppOpMode(packageName: String, opName: String, mode: OpMode): Boolean =
+        setAppOpModeDetailed(packageName, opName, mode).ok
 
     /**
      * 针对 Android 11-13 (MIUI 14) 的“所有文件管理权限”进行全链路同步授权：
      * 仅设置 MANAGE_EXTERNAL_STORAGE 经常被系统隔离存储策略拦截，需同步放行/限制
      * MANAGE_EXTERNAL_STORAGE + LEGACY_STORAGE + NO_ISOLATED_STORAGE + 传统外部存储与媒体权限。
      */
-    suspend fun setManageAllFilesAccess(packageName: String, mode: OpMode): Boolean {
+    private suspend fun setManageAllFilesAccessDetailed(packageName: String, mode: OpMode): OpWriteResult {
         val cmds = mutableListOf<String>()
-        cmds.add("cmd appops set $packageName MANAGE_EXTERNAL_STORAGE ${mode.cliValue}")
-        cmds.add("cmd appops set --uid $packageName MANAGE_EXTERNAL_STORAGE ${mode.cliValue}")
 
         if (mode == OpMode.ALLOW) {
+            // 先把运行时权限补齐（Android 13 上部分 grant 会失败，属正常，不能因此中断）
+            cmds.add(
+                "(pm grant $packageName android.permission.READ_MEDIA_IMAGES; " +
+                    "pm grant $packageName android.permission.READ_MEDIA_VIDEO; " +
+                    "pm grant $packageName android.permission.READ_MEDIA_AUDIO) >/dev/null 2>&1"
+            )
             cmds.add("cmd appops set $packageName LEGACY_STORAGE allow")
             cmds.add("cmd appops set $packageName NO_ISOLATED_STORAGE allow")
             cmds.add("cmd appops set $packageName READ_EXTERNAL_STORAGE allow")
@@ -394,20 +425,30 @@ object RootAppOpsRepository {
             cmds.add("cmd appops set $packageName READ_MEDIA_IMAGES allow")
             cmds.add("cmd appops set $packageName READ_MEDIA_VIDEO allow")
             cmds.add("cmd appops set $packageName READ_MEDIA_AUDIO allow")
-            cmds.add("pm grant $packageName android.permission.READ_EXTERNAL_STORAGE 2>/dev/null || true")
-            cmds.add("pm grant $packageName android.permission.WRITE_EXTERNAL_STORAGE 2>/dev/null || true")
-            cmds.add("pm grant $packageName android.permission.READ_MEDIA_IMAGES 2>/dev/null || true")
-            cmds.add("pm grant $packageName android.permission.READ_MEDIA_VIDEO 2>/dev/null || true")
-            cmds.add("pm grant $packageName android.permission.READ_MEDIA_AUDIO 2>/dev/null || true")
         } else if (mode == OpMode.IGNORE || mode == OpMode.DENY) {
             cmds.add("cmd appops set $packageName LEGACY_STORAGE ${mode.cliValue}")
             cmds.add("cmd appops set $packageName NO_ISOLATED_STORAGE ${mode.cliValue}")
         }
 
-        val joined = cmds.joinToString(" && ")
-        val res = execRoot(joined)
-        return res.exitCode == 0
+        // 主开关放最后，保证整条链的退出码反映的就是它
+        cmds.add("cmd appops set $packageName MANAGE_EXTERNAL_STORAGE ${mode.cliValue}")
+
+        val res = execRoot(cmds.joinToString(" ; "))
+        val combined = (res.stdout + "\n" + res.stderr).trim()
+        val unsupported = combined.contains("Unknown operation", ignoreCase = true)
+        val actual = readOpsRaw(packageName)["MANAGE_EXTERNAL_STORAGE"]?.mode
+        return when {
+            unsupported -> OpWriteResult(false, true, "该系统不认识 MANAGE_EXTERNAL_STORAGE")
+            actual == mode || actual == null -> OpWriteResult(true, detail = "已同步存储链路")
+            else -> OpWriteResult(
+                ok = false,
+                detail = "系统没有接受写入（设置 ${mode.label}，读回 ${actual.label}）"
+            )
+        }
     }
+
+    suspend fun setManageAllFilesAccess(packageName: String, mode: OpMode): Boolean =
+        setManageAllFilesAccessDetailed(packageName, mode).ok
 
     suspend fun applyPrivacyHardeningPreset(packageName: String): Int {
         val targets = listOf(

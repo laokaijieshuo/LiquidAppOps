@@ -38,19 +38,19 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 object LiquidPalette {
-    val DeepSpaceStart = Color(0xFF050811)
-    val DeepSpaceMid = Color(0xFF0A1122)
-    val DeepSpaceEnd = Color(0xFF0E172E)
+    val DeepSpaceStart = Color(0xFF04050A)
+    val DeepSpaceMid = Color(0xFF080B14)
+    val DeepSpaceEnd = Color(0xFF0B1020)
 
-    val CyanGlow = Color(0xFF38BDF8)
-    val IndigoGlow = Color(0xFF818CF8)
-    val VioletGlow = Color(0xFFC084FC)
-    val EmeraldGlow = Color(0xFF34D399)
-    val AmberGlow = Color(0xFFFBBF24)
-    val RoseGlow = Color(0xFFFB7185)
+    val CyanGlow = Color(0xFF4CC9F0)
+    val IndigoGlow = Color(0xFF7C8CF8)
+    val VioletGlow = Color(0xFFB07CF6)
+    val EmeraldGlow = Color(0xFF3DDC97)
+    val AmberGlow = Color(0xFFF5B940)
+    val RoseGlow = Color(0xFFF26D85)
 
-    val GlassSpecularTop = Color(0x99FFFFFF)
-    val GlassSpecularMid = Color(0x2EFFFFFF)
+    val GlassSpecularTop = Color(0x7AFFFFFF)
+    val GlassSpecularMid = Color(0x1FFFFFFF)
 
     val TextPrimary = Color(0xFFF8FAFC)
     val TextSecondary = Color(0xFFE2E8F0)
@@ -95,7 +95,7 @@ fun LiquidWallpaperBackground(
                     listOf(LiquidPalette.DeepSpaceStart, LiquidPalette.DeepSpaceMid, LiquidPalette.DeepSpaceEnd),
                     LiquidPalette.CyanGlow,
                     LiquidPalette.VioletGlow,
-                    LiquidPalette.EmeraldGlow
+                    LiquidPalette.IndigoGlow
                 )
             }
 
@@ -111,7 +111,7 @@ fun LiquidWallpaperBackground(
                     val c1 = Offset(x = w * 0.24f, y = h * 0.18f)
                     drawCircle(
                         brush = Brush.radialGradient(
-                            colors = listOf(orb1Color.copy(alpha = 0.52f), Color.Transparent),
+                            colors = listOf(orb1Color.copy(alpha = 0.42f), Color.Transparent),
                             center = c1,
                             radius = w * 0.78f
                         ),
@@ -122,7 +122,7 @@ fun LiquidWallpaperBackground(
                     val c2 = Offset(x = w * 0.80f, y = h * 0.46f)
                     drawCircle(
                         brush = Brush.radialGradient(
-                            colors = listOf(orb2Color.copy(alpha = 0.46f), Color.Transparent),
+                            colors = listOf(orb2Color.copy(alpha = 0.38f), Color.Transparent),
                             center = c2,
                             radius = w * 0.82f
                         ),
@@ -133,12 +133,25 @@ fun LiquidWallpaperBackground(
                     val c3 = Offset(x = w * 0.32f, y = h * 0.82f)
                     drawCircle(
                         brush = Brush.radialGradient(
-                            colors = listOf(orb3Color.copy(alpha = 0.36f), Color.Transparent),
+                            colors = listOf(orb3Color.copy(alpha = 0.26f), Color.Transparent),
                             center = c3,
                             radius = w * 0.74f
                         ),
                         radius = w * 0.74f,
                         center = c3
+                    )
+
+                    // 暗角：把视线收进中间，玻璃卡片的边缘才不会和背景糊在一起
+                    drawRect(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                Color.Transparent,
+                                Color.Transparent,
+                                Color.Black.copy(alpha = 0.45f)
+                            ),
+                            center = Offset(w * 0.5f, h * 0.42f),
+                            radius = w * 1.05f
+                        )
                     )
                 }
             }
@@ -184,9 +197,9 @@ fun LiquidGlassCard(
             .background(
                 brush = Brush.verticalGradient(
                     colors = listOf(
-                        Color.White.copy(alpha = tintAlpha + 0.14f),
-                        Color.White.copy(alpha = tintAlpha * 0.45f),
-                        accentGlow.copy(alpha = 0.08f)
+                        Color.White.copy(alpha = tintAlpha + 0.05f),
+                        Color.White.copy(alpha = tintAlpha * 0.55f),
+                        accentGlow.copy(alpha = 0.05f)
                     )
                 )
             )
@@ -196,7 +209,7 @@ fun LiquidGlassCard(
                     colors = listOf(
                         LiquidPalette.GlassSpecularTop,
                         LiquidPalette.GlassSpecularMid,
-                        accentGlow.copy(alpha = 0.45f)
+                        accentGlow.copy(alpha = 0.26f)
                     ),
                     start = Offset(0f, 0f),
                     end = Offset(800f, 800f)

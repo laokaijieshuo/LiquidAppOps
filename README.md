@@ -61,3 +61,24 @@ adb install -r app/build/outputs/apk/release/app-release.apk
 
 Grant root to **Liquid AppOps** in KernelSU / Magisk on first launch, then tap the `无 SU` chip in
 the top bar to re-check.
+
+## MIUI / HyperOS 说明（重要）
+
+自启动、关联启动、锁屏显示这几项**不是 AppOp**：MIUI/澎湃OS 把它们放在「手机管家 → 应用管理 →
+权限 → 自启动管理」里，由系统安全中心单独维护。`cmd appops set ... MIUI_AUTO_START` 这类命令
+在绝大多数机型上会直接返回 `Unknown operation string`，写不进去。
+
+因此本应用的做法是：
+
+1. **只显示系统真实注册的 AppOp**，不再凭字典伪造 `MIUI_*` 开关（旧版会凭空造出这些行，
+   点了必然无效）。
+2. 写入后**回读 `cmd appops get` 验证**，成功/失败都如实报告，不再用 root 可用性假装成功。
+3. 在 MIUI/澎湃OS 上，应用详情页顶部会给出「自启动管理 / 应用权限页」入口，直接跳到系统页面。
+
+想自己确认某台机器到底注册了哪些 op：
+
+```bash
+adb shell su -c "cmd appops get com.tencent.mm"
+```
+
+输出里有没有 `MIUI_AUTO_START` 这样的行，就是答案。

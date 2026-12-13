@@ -1,7 +1,10 @@
 package com.smaki.liquidappops
 
+import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.widget.Toast
@@ -47,6 +50,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -75,6 +79,7 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -198,7 +203,7 @@ fun LiquidAppOpsScreen() {
     var isLoadingApps by remember { mutableStateOf(true) }
     var searchQuery by remember { mutableStateOf("") }
     var searchFocused by remember { mutableStateOf(false) }
-    var showSystemApps by remember { mutableStateOf(false) }
+    var appFilter by remember { mutableIntStateOf(0) } // 0=全部 1=用户应用 2=系统应用
 
     var selectedApp by remember { mutableStateOf<AppInfoItem?>(null) }
     var appOpsList by remember { mutableStateOf<List<AppOpItem>>(emptyList()) }
@@ -282,9 +287,9 @@ fun LiquidAppOpsScreen() {
                         )
 
                         if (mainTab == 0) {
-                            val filteredApps = remember(apps, searchQuery, showSystemApps) {
+                            val filteredApps = remember(apps, searchQuery, appFilter) {
                                 apps.filter { app ->
-                                    (showSystemApps || !app.isSystemApp) &&
+                                    appFilterMatches(app, appFilter) &&
                                         (searchQuery.isBlank() ||
                                             app.appName.contains(searchQuery, ignoreCase = true) ||
                                             app.packageName.contains(searchQuery, ignoreCase = true))
@@ -296,7 +301,7 @@ fun LiquidAppOpsScreen() {
                                 Column(
                                     modifier = Modifier
                                         .fillMaxSize()
-                                        .padding(top = statusBarPad + 208.dp, start = 16.dp, end = 16.dp),
+                                        .padding(top = statusBarPad + 176.dp, start = 16.dp, end = 16.dp),
                                     verticalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
                                     repeat(6) {
@@ -307,12 +312,12 @@ fun LiquidAppOpsScreen() {
                                 LazyColumn(
                                     modifier = Modifier.fillMaxSize(),
                                     contentPadding = PaddingValues(
-                                        top = statusBarPad + 208.dp,
+                                        top = statusBarPad + 176.dp,
                                         bottom = navBarPad + 94.dp,
                                         start = 16.dp,
                                         end = 16.dp
                                     ),
-                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     itemsIndexed(
                                         items = filteredApps,
@@ -353,9 +358,9 @@ fun LiquidAppOpsScreen() {
 
                     // 顶层悬浮玻璃控制台（独立于 .haze(state = topBarHazeState) 之外，避免自身被模糊遮挡）
                     if (mainTab == 0) {
-                        val filteredCount = remember(apps, searchQuery, showSystemApps) {
+                        val filteredCount = remember(apps, searchQuery, appFilter) {
                             apps.count { app ->
-                                (showSystemApps || !app.isSystemApp) &&
+                                appFilterMatches(app, appFilter) &&
                                     (searchQuery.isBlank() ||
                                         app.appName.contains(searchQuery, ignoreCase = true) ||
                                         app.packageName.contains(searchQuery, ignoreCase = true))
@@ -383,15 +388,21 @@ fun LiquidAppOpsScreen() {
                                 tintAlpha = 0.12f,
                                 sheen = bgConfig.motionEnabled
                             ) {
-                                Column(modifier = Modifier.padding(16.dp)) {
+                                Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 13.dp)) {
+                                    val animatedCount by animateIntAsState(
+                                        targetValue = filteredCount,
+                                        animationSpec = tween(460, easing = FastOutSlowInEasing),
+                                        label = "loaded_count"
+                                    )
+
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Box(
                                             modifier = Modifier
-                                                .size(40.dp)
-                                                .clip(RoundedCornerShape(13.dp))
+                                                .size(34.dp)
+                                                .clip(RoundedCornerShape(11.dp))
                                                 .background(
                                                     Brush.linearGradient(
                                                         listOf(LiquidPalette.CyanGlow, LiquidPalette.VioletGlow)
@@ -403,44 +414,44 @@ fun LiquidAppOpsScreen() {
                                                 imageVector = Icons.Rounded.Shield,
                                                 contentDescription = null,
                                                 tint = Color.White,
-                                                modifier = Modifier.size(22.dp)
+                                                modifier = Modifier.size(19.dp)
                                             )
                                         }
-                                        Spacer(modifier = Modifier.width(10.dp))
+                                        Spacer(modifier = Modifier.width(9.dp))
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text(
                                                 text = "Liquid AppOps",
                                                 color = LiquidPalette.TextPrimary,
-                                                fontSize = 18.sp,
+                                                fontSize = 16.sp,
                                                 fontWeight = FontWeight.Bold,
+                                                letterSpacing = 0.2.sp,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
                                             )
                                             Text(
-                                                text = "Android 13 · 液态权限与审计中枢",
-                                                color = LiquidPalette.TextSecondary,
-                                                fontSize = 11.sp,
+                                                text = "权限中枢 · ${animatedCount} 个应用",
+                                                color = LiquidPalette.TextMuted,
+                                                fontSize = 10.sp,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
                                             )
                                         }
                                         Spacer(modifier = Modifier.width(6.dp))
 
-                                        // 调色盘按钮
                                         Box(
                                             contentAlignment = Alignment.Center,
                                             modifier = Modifier
-                                                .size(32.dp)
+                                                .size(30.dp)
                                                 .clip(CircleShape)
-                                                .background(Color.White.copy(alpha = 0.14f))
-                                                .border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape)
+                                                .background(Color.White.copy(alpha = 0.10f))
+                                                .border(1.dp, Color.White.copy(alpha = 0.20f), CircleShape)
                                                 .liquidPress { showAppearanceSheet = true }
                                         ) {
                                             Icon(
                                                 imageVector = Icons.Rounded.Palette,
                                                 contentDescription = "更换背景",
                                                 tint = LiquidPalette.CyanGlow,
-                                                modifier = Modifier.size(17.dp)
+                                                modifier = Modifier.size(16.dp)
                                             )
                                         }
 
@@ -460,8 +471,8 @@ fun LiquidAppOpsScreen() {
                                             verticalAlignment = Alignment.CenterVertically,
                                             modifier = Modifier
                                                 .clip(CircleShape)
-                                                .background(rootColor.copy(alpha = 0.18f))
-                                                .border(1.dp, rootColor.copy(alpha = 0.65f), CircleShape)
+                                                .background(rootColor.copy(alpha = 0.14f))
+                                                .border(1.dp, rootColor.copy(alpha = 0.45f), CircleShape)
                                                 .clickable {
                                                     scope.launch {
                                                         val ok = RootAppOpsRepository.checkRootAvailable()
@@ -473,11 +484,11 @@ fun LiquidAppOpsScreen() {
                                                         }
                                                     }
                                                 }
-                                                .padding(horizontal = 9.dp, vertical = 5.dp)
+                                                .padding(horizontal = 8.dp, vertical = 4.dp)
                                         ) {
                                             Box(
                                                 modifier = Modifier
-                                                    .size(6.dp)
+                                                    .size(5.dp)
                                                     .clip(CircleShape)
                                                     .background(rootColor)
                                             )
@@ -485,7 +496,7 @@ fun LiquidAppOpsScreen() {
                                             Text(
                                                 text = rootText,
                                                 color = rootColor,
-                                                fontSize = 11.sp,
+                                                fontSize = 10.sp,
                                                 fontWeight = FontWeight.Bold,
                                                 maxLines = 1,
                                                 softWrap = false
@@ -493,7 +504,7 @@ fun LiquidAppOpsScreen() {
                                         }
                                     }
 
-                                    Spacer(modifier = Modifier.height(12.dp))
+                                    Spacer(modifier = Modifier.height(11.dp))
 
                                     val searchBorder by animateColorAsState(
                                         targetValue = if (searchFocused) {
@@ -517,13 +528,13 @@ fun LiquidAppOpsScreen() {
                                         verticalAlignment = Alignment.CenterVertically,
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .height(44.dp)
-                                            .clip(RoundedCornerShape(15.dp))
+                                            .height(40.dp)
+                                            .clip(RoundedCornerShape(13.dp))
                                             .background(searchFill)
                                             .border(
                                                 1.dp,
                                                 searchBorder,
-                                                RoundedCornerShape(15.dp)
+                                                RoundedCornerShape(13.dp)
                                             )
                                             .padding(horizontal = 12.dp)
                                     ) {
@@ -531,7 +542,7 @@ fun LiquidAppOpsScreen() {
                                             Icons.Rounded.Search,
                                             contentDescription = null,
                                             tint = LiquidPalette.CyanGlow,
-                                            modifier = Modifier.size(19.dp)
+                                            modifier = Modifier.size(18.dp)
                                         )
                                         Spacer(modifier = Modifier.width(8.dp))
                                         Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
@@ -539,7 +550,7 @@ fun LiquidAppOpsScreen() {
                                                 Text(
                                                     text = "搜索应用名称或包名...",
                                                     color = LiquidPalette.TextMuted,
-                                                    fontSize = 13.5.sp,
+                                                    fontSize = 13.sp,
                                                     maxLines = 1
                                                 )
                                             }
@@ -549,7 +560,7 @@ fun LiquidAppOpsScreen() {
                                                 singleLine = true,
                                                 textStyle = TextStyle(
                                                     color = LiquidPalette.TextPrimary,
-                                                    fontSize = 13.5.sp
+                                                    fontSize = 13.sp
                                                 ),
                                                 cursorBrush = SolidColor(LiquidPalette.CyanGlow),
                                                 modifier = Modifier
@@ -571,27 +582,11 @@ fun LiquidAppOpsScreen() {
 
                                     Spacer(modifier = Modifier.height(10.dp))
 
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        val animatedCount by animateIntAsState(
-                                            targetValue = filteredCount,
-                                            animationSpec = tween(460, easing = FastOutSlowInEasing),
-                                            label = "loaded_count"
-                                        )
-                                        Text(
-                                            text = "已加载 $animatedCount 个应用",
-                                            color = LiquidPalette.TextSecondary,
-                                            fontSize = 12.sp
-                                        )
-                                        FilterPill(
-                                            label = if (showSystemApps) "含系统应用" else "仅第三方",
-                                            selected = showSystemApps,
-                                            onClick = { showSystemApps = !showSystemApps }
-                                        )
-                                    }
+                                    SegmentedFilter(
+                                        options = listOf("全部", "用户", "系统"),
+                                        selectedIndex = appFilter,
+                                        onChange = { appFilter = it }
+                                    )
                                 }
                             }
                         }
@@ -618,14 +613,14 @@ fun LiquidAppOpsScreen() {
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
-                            .padding(bottom = navBarPad + 14.dp, start = 42.dp, end = 42.dp)
+                            .padding(bottom = navBarPad + 12.dp, start = 58.dp, end = 58.dp)
                     ) {
                         LiquidGlassCard(
                             hazeState = topBarHazeState,
                             shape = CircleShape,
                             cornerRadiusDp = 32.dp,
-                            blurRadius = (bgConfig.blurStrengthDp + 6f).dp,
-                            tintAlpha = 0.16f,
+                            blurRadius = (bgConfig.blurStrengthDp + 4f).dp,
+                            tintAlpha = 0.10f,
                             accentGlow = if (mainTab == 0) LiquidPalette.CyanGlow else LiquidPalette.EmeraldGlow,
                             sheen = bgConfig.motionEnabled,
                             modifier = Modifier.fillMaxWidth()
@@ -690,6 +685,21 @@ fun LiquidAppOpsScreen() {
                                 ),
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
+                                if (isMiuiFamily()) {
+                                    item(key = "miui_ops_notice") {
+                                        MiuiOpsNotice(
+                                            hazeState = bgHazeState,
+                                            onOpenAutostart = {
+                                                if (!openMiuiAutostart(context, currentApp.packageName)) {
+                                                    Toast.makeText(context, "没有找到系统自启动管理页", Toast.LENGTH_SHORT).show()
+                                                }
+                                            },
+                                            onOpenAppSettings = {
+                                                openAppSystemSettings(context, currentApp.packageName)
+                                            }
+                                        )
+                                    }
+                                }
                                 itemsIndexed(
                                     items = visibleOps,
                                     key = { _, op -> op.opName }
@@ -702,26 +712,22 @@ fun LiquidAppOpsScreen() {
                                         revealIndex = index,
                                         onSelectMode = { newMode ->
                                             scope.launch {
-                                                val ok = RootAppOpsRepository.setAppOpMode(currentApp.packageName, op.opName, newMode)
-                                                // 立即从系统重新拉取真实生效的 AppOps 状态，杜绝表面修改但实际未生效
-                                                val refreshed = RootAppOpsRepository.getAppOpsForPackage(currentApp.packageName)
-                                                if (refreshed.isNotEmpty()) {
-                                                    appOpsList = refreshed
-                                                } else if (ok) {
-                                                    appOpsList = appOpsList.map {
-                                                        if (it.opName == op.opName) it.copy(mode = newMode) else it
-                                                    }
+                                                val result = RootAppOpsRepository.setAppOpModeDetailed(
+                                                    currentApp.packageName,
+                                                    op.opName,
+                                                    newMode
+                                                )
+                                                // 无论成败都以系统回读结果为准重绘，不做“乐观更新”
+                                                appOpsList = RootAppOpsRepository.getAppOpsForPackage(currentApp.packageName)
+                                                val toast = when {
+                                                    result.ok && result.detail == "已生效" -> "已生效"
+                                                    result.ok -> result.detail
+                                                    result.unsupported -> "该机型不支持此 AppOp，已为你打开系统权限页"
+                                                    else -> result.detail.ifBlank { "写入失败" }
                                                 }
-                                                if (ok) {
-                                                    if (op.opName == "MANAGE_EXTERNAL_STORAGE" && newMode == OpMode.ALLOW) {
-                                                        Toast.makeText(
-                                                            context,
-                                                            "已同步放行全部存储与传统读写隔离策略",
-                                                            Toast.LENGTH_SHORT
-                                                        ).show()
-                                                    }
-                                                } else {
-                                                    Toast.makeText(context, "执行失败，请点击顶栏 ROOT 标签检查授权", Toast.LENGTH_SHORT).show()
+                                                Toast.makeText(context, toast, Toast.LENGTH_LONG).show()
+                                                if (result.unsupported && !isMiuiFamily()) {
+                                                    openAppSystemSettings(context, currentApp.packageName)
                                                 }
                                             }
                                         },
@@ -1164,8 +1170,8 @@ private fun NavPillTrack(
             drawRoundRect(
                 brush = Brush.linearGradient(
                     colors = listOf(
-                        accent.copy(alpha = 0.34f),
-                        accent.copy(alpha = 0.14f)
+                        accent.copy(alpha = 0.22f),
+                        accent.copy(alpha = 0.07f)
                     ),
                     start = Offset(left, 0f),
                     end = Offset(left + slot, size.height)
@@ -1175,13 +1181,13 @@ private fun NavPillTrack(
                 cornerRadius = CornerRadius(size.height / 2f)
             )
             drawRoundRect(
-                brush = Brush.linearGradient(
+                brush = Brush.verticalGradient(
                     colors = listOf(
-                        Color.White.copy(alpha = 0.55f),
-                        accent.copy(alpha = 0.55f)
+                        Color.White.copy(alpha = 0.38f),
+                        Color.White.copy(alpha = 0.06f)
                     ),
-                    start = Offset(left, 0f),
-                    end = Offset(left + slot, size.height)
+                    startY = 0f,
+                    endY = size.height
                 ),
                 topLeft = Offset(left, 0f),
                 size = Size(slot, size.height),
@@ -1280,14 +1286,14 @@ private fun AppIconBadge(app: AppInfoItem, sizeDp: Int = 44) {
             contentScale = ContentScale.Crop,
             modifier = Modifier
                 .size(sizeDp.dp)
-                .clip(RoundedCornerShape(13.dp))
-                .border(1.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(13.dp))
+                .clip(RoundedCornerShape(12.dp))
+                .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(12.dp))
         )
     } else {
         Box(
             modifier = Modifier
                 .size(sizeDp.dp)
-                .clip(RoundedCornerShape(13.dp))
+                .clip(RoundedCornerShape(12.dp))
                 .background(
                     Brush.linearGradient(
                         listOf(
@@ -1296,7 +1302,7 @@ private fun AppIconBadge(app: AppInfoItem, sizeDp: Int = 44) {
                         )
                     )
                 )
-                .border(1.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(13.dp)),
+                .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(12.dp)),
             contentAlignment = Alignment.Center
         ) {
             Text(
@@ -1320,10 +1326,10 @@ private fun AppItemGlassRow(
 ) {
     LiquidGlassCard(
         hazeState = hazeState,
-        shape = RoundedCornerShape(20.dp),
-        cornerRadiusDp = 20.dp,
+        shape = RoundedCornerShape(18.dp),
+        cornerRadiusDp = 18.dp,
         blurRadius = blurRadiusDp,
-        tintAlpha = 0.08f,
+        tintAlpha = 0.06f,
         modifier = Modifier
             .fillMaxWidth()
             .staggeredReveal(index = revealIndex, enabled = motionEnabled)
@@ -1332,25 +1338,25 @@ private fun AppItemGlassRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
+                .padding(horizontal = 12.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            AppIconBadge(app = app, sizeDp = 44)
-            Spacer(modifier = Modifier.width(12.dp))
+            AppIconBadge(app = app, sizeDp = 40)
+            Spacer(modifier = Modifier.width(11.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = app.appName,
                     color = LiquidPalette.TextPrimary,
-                    fontSize = 15.sp,
+                    fontSize = 14.5.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                Spacer(modifier = Modifier.height(2.dp))
+                Spacer(modifier = Modifier.height(1.dp))
                 Text(
                     text = app.packageName,
-                    color = LiquidPalette.TextMuted,
-                    fontSize = 11.5.sp,
+                    color = LiquidPalette.TextMuted.copy(alpha = 0.55f),
+                    fontSize = 10.5.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -1371,11 +1377,96 @@ private fun AppItemGlassRow(
             Icon(
                 imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
                 contentDescription = null,
-                tint = LiquidPalette.TextMuted,
-                modifier = Modifier.size(20.dp)
+                tint = LiquidPalette.TextMuted.copy(alpha = 0.42f),
+                modifier = Modifier.size(18.dp)
             )
         }
     }
+}
+
+/** 分段筛选：三档玻璃滑块，比一个「仅第三方」开关更好懂，也更有质感。 */
+@Composable
+private fun SegmentedFilter(
+    options: List<String>,
+    selectedIndex: Int,
+    onChange: (Int) -> Unit
+) {
+    val haptic = LocalHapticFeedback.current
+    val position by animateFloatAsState(
+        targetValue = selectedIndex.toFloat(),
+        animationSpec = spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow),
+        label = "segmented_position"
+    )
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(34.dp)
+            .clip(CircleShape)
+            .background(Color.White.copy(alpha = 0.055f))
+            .border(1.dp, Color.White.copy(alpha = 0.10f), CircleShape)
+    ) {
+        Canvas(modifier = Modifier.matchParentSize()) {
+            val slot = size.width / options.size
+            val left = position.coerceIn(0f, (options.size - 1).toFloat()) * slot
+            val inset = 2.dp.toPx()
+            drawRoundRect(
+                brush = Brush.verticalGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = 0.16f),
+                        LiquidPalette.CyanGlow.copy(alpha = 0.10f)
+                    ),
+                    startY = 0f,
+                    endY = size.height
+                ),
+                topLeft = Offset(left + inset, inset),
+                size = Size(slot - inset * 2, size.height - inset * 2),
+                cornerRadius = CornerRadius(size.height / 2f)
+            )
+            drawRoundRect(
+                color = Color.White.copy(alpha = 0.16f),
+                topLeft = Offset(left + inset, inset),
+                size = Size(slot - inset * 2, size.height - inset * 2),
+                cornerRadius = CornerRadius(size.height / 2f),
+                style = Stroke(width = 1.dp.toPx())
+            )
+        }
+        Row(modifier = Modifier.fillMaxSize()) {
+            options.forEachIndexed { index, label ->
+                val selected = index == selectedIndex
+                val textColor by animateColorAsState(
+                    targetValue = if (selected) LiquidPalette.TextPrimary else LiquidPalette.TextMuted.copy(alpha = 0.7f),
+                    animationSpec = tween(200),
+                    label = "segmented_text_$index"
+                )
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .clickable {
+                            if (!selected) {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                onChange(index)
+                            }
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = label,
+                        color = textColor,
+                        fontSize = 11.5.sp,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun appFilterMatches(app: AppInfoItem, filter: Int): Boolean = when (filter) {
+    1 -> !app.isSystemApp
+    2 -> app.isSystemApp
+    else -> true
 }
 
 @Composable
@@ -1606,5 +1697,120 @@ private fun AppOpGlassItemCard(
                 }
             }
         }
+    }
+}
+
+/**
+ * MIUI / 澎湃OS 特有提示：自启动、关联启动、锁屏显示这些“权限”不在 AppOps 里，
+ * 由手机管家维护，AppOps 命令写不进去。与其给个点了没反应的假开关，不如直接把入口摆出来。
+ */
+@Composable
+private fun MiuiOpsNotice(
+    hazeState: HazeState,
+    onOpenAutostart: () -> Unit,
+    onOpenAppSettings: () -> Unit
+) {
+    LiquidGlassCard(
+        hazeState = hazeState,
+        shape = RoundedCornerShape(18.dp),
+        cornerRadiusDp = 18.dp,
+        blurRadius = 18.dp,
+        tintAlpha = 0.06f,
+        accentGlow = LiquidPalette.AmberGlow
+    ) {
+        Column(modifier = Modifier.padding(13.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = Icons.Rounded.Warning,
+                    contentDescription = null,
+                    tint = LiquidPalette.AmberGlow,
+                    modifier = Modifier.size(15.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = "自启动 / 关联启动 / 锁屏显示不归 AppOps 管",
+                    color = LiquidPalette.TextPrimary,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 2
+                )
+            }
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "这几项由系统安全中心单独维护，任何 AppOps 命令写进去都会被系统忽略，必须去系统页面里开关。",
+                color = LiquidPalette.TextMuted.copy(alpha = 0.8f),
+                fontSize = 11.sp
+            )
+            Spacer(modifier = Modifier.height(9.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                NoticeActionChip(label = "打开自启动管理", accent = LiquidPalette.AmberGlow, onClick = onOpenAutostart)
+                NoticeActionChip(label = "应用权限页", accent = LiquidPalette.CyanGlow, onClick = onOpenAppSettings)
+            }
+        }
+    }
+}
+
+@Composable
+private fun NoticeActionChip(label: String, accent: Color, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .clip(CircleShape)
+            .background(accent.copy(alpha = 0.14f))
+            .border(1.dp, accent.copy(alpha = 0.35f), CircleShape)
+            .liquidPress(scaleDown = 0.94f, onClick = onClick)
+            .padding(horizontal = 11.dp, vertical = 6.dp)
+    ) {
+        Text(
+            text = label,
+            color = accent,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1
+        )
+    }
+}
+
+private fun isMiuiFamily(): Boolean {
+    val signature = (Build.MANUFACTURER + Build.BRAND + Build.DISPLAY + Build.PRODUCT).lowercase()
+    return signature.contains("xiaomi") || signature.contains("redmi") ||
+        signature.contains("poco") || signature.contains("miui") || signature.contains("hyperos")
+}
+
+private fun openMiuiAutostart(context: Context, packageName: String): Boolean {
+    val candidates = listOf(
+        Intent().setComponent(
+            ComponentName(
+                "com.miui.securitycenter",
+                "com.miui.permcenter.autostart.AutoStartManagementActivity"
+            )
+        ),
+        Intent().setComponent(
+            ComponentName(
+                "com.miui.securitycenter",
+                "com.miui.permcenter.permissions.PermissionsEditorActivity"
+            )
+        ).putExtra("extra_pkgname", packageName)
+    )
+    for (intent in candidates) {
+        try {
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(intent)
+            return true
+        } catch (_: Exception) {
+            // 试下一个入口
+        }
+    }
+    return openAppSystemSettings(context, packageName)
+}
+
+private fun openAppSystemSettings(context: Context, packageName: String): Boolean {
+    return try {
+        context.startActivity(
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        )
+        true
+    } catch (_: Exception) {
+        false
     }
 }
