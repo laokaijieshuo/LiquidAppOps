@@ -301,19 +301,6 @@ LiquidNotice.error("图片读取失败，换一张试试")
     // 列表滚动位置提到页面切换之外保存：返回列表时不会跳回顶部重排一遍
     val appListState = rememberLazyListState()
 
-    // 列表一旦往下滑就把顶栏收起来，滑回顶部再放出来
-    val headerHidden by remember {
-        derivedStateOf {
-            appListState.firstVisibleItemIndex > 0 ||
-                appListState.firstVisibleItemScrollOffset > 12
-        }
-    }
-    val headerCollapse by animateFloatAsState(
-        targetValue = if (headerHidden) 1f else 0f,
-        animationSpec = tween(220, easing = FastOutSlowInEasing),
-        label = "header_collapse"
-    )
-
     // 入场动画只在进入页面后的 0.9 秒内播放。之后滚动新绑定的行直接出现，
     // 不再各自起一条 alpha 动画（那会让每行都单独离屏合成，滚动时很吃帧）。
     var revealWindow by remember { mutableStateOf(true) }
@@ -512,11 +499,6 @@ LiquidNotice.show("未找到应用：$pkg")
                                 .padding(top = statusBarPad + 10.dp, start = 16.dp, end = 16.dp)
                                 // Haze 的模糊层有时会从卡片下边缘漏出一条不会动的糊带，裁掉
                                 .clipToBounds()
-                                // 往下滑时整块顶栏收起，往上滑自动回来
-                                .graphicsLayer {
-                                    translationY = -headerCollapse * (statusBarPad.toPx() + 232.dp.toPx())
-                                    alpha = 1f - headerCollapse
-                                }
                         ) {
                             LiquidGlassCard(
                                 hazeState = topBarHazeState,
