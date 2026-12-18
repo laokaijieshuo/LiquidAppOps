@@ -250,6 +250,10 @@ LiquidNotice.error("图片读取失败，换一张试试")
     var searchQuery by remember { mutableStateOf("") }
     var searchFocused by remember { mutableStateOf(false) }
     var appFilter by remember { mutableIntStateOf(0) } // 0=全部 1=用户应用 2=系统应用
+    // 「按权限查看」的状态提升到这里：从它点进应用详情再返回时，仍在原来的分类/权限上
+    val permissionBrowserState = remember { PermissionBrowserState() }
+    var returnToPermissionBrowser by remember { mutableStateOf(false) }
+    var pendingReopenBrowser by remember { mutableStateOf(false) }
 
     val density = LocalDensity.current
     // 详情页顶栏卡片的「底边位置」（相对屏幕顶部，像素）。用底边而不是高度，
@@ -320,6 +324,8 @@ LiquidNotice.error("图片读取失败，换一张试试")
     }
 
     fun openAppDetails(app: AppInfoItem, resetCategory: Boolean = true) {
+        // 普通列表进入详情时，不保留"返回权限查看弹窗"的意图（由弹窗入口另行设置）
+        returnToPermissionBrowser = false
         selectedApp = app
         // 刷新时保留当前分类，只有真正切换到另一个应用才回到「全部」
         if (resetCategory) selectedCategory = "全部"
@@ -330,10 +336,30 @@ LiquidNotice.error("图片读取失败，换一张试试")
         }
     }
 
-    BackHandler(enabled = showAppearanceSheet || selectedApp != null || mainTab != 0) {
+    fun closeAppDetail() {
+        selectedApp = null
+        if (returnToPermissionBrowser) {
+            pendingReopenBrowser = true
+        }
+    }
+
+    // 详情滑出后再把「按权限查看」弹窗接回来，保留之前选中的分类和权限
+    LaunchedEffect(selectedApp, pendingReopenBrowser) {
+        if (selectedApp == null && pendingReopenBrowser) {
+            delay(300)
+            showPermissionBrowser = true
+            pendingReopenBrowser = false
+        }
+    }
+
+    BackHandler(enabled = showAppearanceSheet || showPermissionBrowser || selectedApp != null || mainTab != 0) {
         when {
             showAppearanceSheet -> showAppearanceSheet = false
-            selectedApp != null -> selectedApp = null
+            selectedApp != null -> closeAppDetail()
+            showPermissionBrowser -> {
+                showPermissionBrowser = false
+                returnToPermissionBrowser = false
+            }
             mainTab != 0 -> mainTab = 0
         }
     }
@@ -938,7 +964,7 @@ if (result.ok) LiquidNotice.success(toast) else LiquidNotice.error(toast)
                                         icon = Icons.AutoMirrored.Rounded.ArrowBack,
                                         contentDescription = "返回",
                                         tint = LiquidPalette.TextPrimary,
-                                        onClick = { selectedApp = null }
+                                        onClick = { closeAppDetail() }
                                     )
                                     Spacer(modifier = Modifier.width(10.dp))
                                     AppIconBadge(app = detailApp, sizeDp = 38)
@@ -1270,10 +1296,17 @@ LiquidNotice.success("已忽略 $count 项高敏后台与剪贴板权限")
             PermissionBrowserSheet(
                 apps = apps,
                 appFilter = appFilter,
-                onDismiss = { showPermissionBrowser = false },
+                state = permissionBrowserState,
+                onDismiss = {
+                    showPermissionBrowser = false
+                    returnToPermissionBrowser = false
+                },
                 onOpenApp = { pkg ->
                     showPermissionBrowser = false
-                    apps.firstOrNull { it.packageName == pkg }?.let { openAppDetails(it) }
+                    apps.firstOrNull { it.packageName == pkg }?.let { app ->
+                        openAppDetails(app)
+                        returnToPermissionBrowser = true
+                    }
                 }
             )
         }
@@ -2098,17 +2131,26 @@ private fun SystemManagedEntryRow(
  * 「按权限查看」：从权限分类出发，列出该类下的操作，再反查哪些应用把这项设成了什么。
  * 点某个应用就跳到它的详情页。
  */
+private class PermissionBrowserState {
+    var category by mutableStateOf(RootAppOpsRepository.catalog.firstOrNull()?.category ?: "存储与媒体")
+    var openedOp by mutableStateOf<RootAppOpsRepository.OpCatalogEntry?>(null)
+    var loading by mutableStateOf(false)
+    var result by mutableStateOf<Map<OpMode, List<String>>>(emptyMap())
+}
+
 @Composable
 private fun PermissionBrowserSheet(
     apps: List<AppInfoItem>,
     appFilter: Int,
+    state: PermissionBrowserState,
     onDismiss: () -> Unit,
     onOpenApp: (String) -> Unit
 ) {
-    var category by remember { mutableStateOf(RootAppOpsRepository.catalog.firstOrNull()?.category ?: "存储与媒体") }
-    var openedOp by remember { mutableStateOf<RootAppOpsRepository.OpCatalogEntry?>(null) }
-    var loading by remember { mutableStateOf(false) }
-    var result by remember { mutableStateOf<Map<OpMode, List<String>>>(emptyMap()) }
+    // 状态放在外面（PermissionBrowserState），从应用详情返回时能原样回到之前那一层
+    val category = state.category
+    val openedOp = state.openedOp
+    val loading = state.loading
+    val result = state.result
     val scope = rememberCoroutineScope()
     val categories = remember { RootAppOpsRepository.catalog.map { it.category }.distinct() }
     val ops = remember(category) { RootAppOpsRepository.catalog.filter { it.category == category } }
@@ -2163,7 +2205,7 @@ private fun PermissionBrowserSheet(
                                 tint = LiquidPalette.TextPrimary,
                                 sizeDp = 28,
                                 iconSizeDp = 15,
-                                onClick = { openedOp = null }
+                                onClick = { state.openedOp = null }
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                         }
@@ -2199,7 +2241,7 @@ private fun PermissionBrowserSheet(
                             FilterPill(
                                 label = cat,
                                 selected = category == cat,
-                                onClick = { category = cat }
+                                onClick = { state.category = cat }
                             )
                         }
                     }
@@ -2224,12 +2266,12 @@ private fun PermissionBrowserSheet(
                                     .clip(RoundedCornerShape(12.dp))
                                     .background(Color.White.copy(alpha = 0.05f))
                                     .liquidPress(scaleDown = 0.985f) {
-                                        openedOp = entry
-                                        loading = true
-                                        result = emptyMap()
+                                        state.openedOp = entry
+                                        state.loading = true
+                                        state.result = emptyMap()
                                         scope.launch {
-                                            result = RootAppOpsRepository.appsForOp(entry.opName)
-                                            loading = false
+                                            state.result = RootAppOpsRepository.appsForOp(entry.opName)
+                                            state.loading = false
                                         }
                                     }
                                     .padding(horizontal = 12.dp, vertical = 10.dp)
