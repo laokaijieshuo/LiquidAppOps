@@ -1269,6 +1269,7 @@ LiquidNotice.success("已忽略 $count 项高敏后台与剪贴板权限")
         ) {
             PermissionBrowserSheet(
                 apps = apps,
+                appFilter = appFilter,
                 onDismiss = { showPermissionBrowser = false },
                 onOpenApp = { pkg ->
                     showPermissionBrowser = false
@@ -2100,6 +2101,7 @@ private fun SystemManagedEntryRow(
 @Composable
 private fun PermissionBrowserSheet(
     apps: List<AppInfoItem>,
+    appFilter: Int,
     onDismiss: () -> Unit,
     onOpenApp: (String) -> Unit
 ) {
@@ -2111,6 +2113,22 @@ private fun PermissionBrowserSheet(
     val categories = remember { RootAppOpsRepository.catalog.map { it.category }.distinct() }
     val ops = remember(category) { RootAppOpsRepository.catalog.filter { it.category == category } }
     val nameOf = remember(apps) { apps.associate { it.packageName to it.appName } }
+    // 主列表的「全部 / 用户 / 系统」筛选同样作用于这里列出的应用
+    val allowedPackages = remember(apps, appFilter) {
+        if (appFilter == 0) null
+        else apps.filter { appFilterMatches(it, appFilter) }.map { it.packageName }.toSet()
+    }
+    val visibleResult = if (allowedPackages == null) {
+        result
+    } else {
+        result.mapValues { (_, pkgs) -> pkgs.filter { it in allowedPackages } }
+            .filterValues { it.isNotEmpty() }
+    }
+    val scopeLabel = when (appFilter) {
+        1 -> "仅用户应用"
+        2 -> "仅系统应用"
+        else -> null
+    }
 
     Box(
         contentAlignment = Alignment.Center,
@@ -2188,6 +2206,15 @@ private fun PermissionBrowserSheet(
 
                     Spacer(modifier = Modifier.height(10.dp))
 
+                    if (scopeLabel != null) {
+                        Text(
+                            text = "只列出 $scopeLabel 的权限状态",
+                            color = LiquidPalette.AmberGlow.copy(alpha = 0.85f),
+                            fontSize = 10.5.sp,
+                            modifier = Modifier.padding(bottom = 6.dp)
+                        )
+                    }
+
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         items(ops, key = { it.opName }) { entry ->
                             Row(
@@ -2244,15 +2271,15 @@ private fun PermissionBrowserSheet(
                         Box(modifier = Modifier.fillMaxWidth().height(80.dp), contentAlignment = Alignment.Center) {
                             CircularProgressIndicator(color = LiquidPalette.CyanGlow, strokeWidth = 2.dp)
                         }
-                    } else if (result.isEmpty()) {
+                    } else if (visibleResult.isEmpty()) {
                         Text(
-                            text = "没有任何应用把它设成非默认模式",
+                            text = if (scopeLabel != null) "当前筛选（${scopeLabel}）下没有应用把它设成非默认模式" else "没有任何应用把它设成非默认模式",
                             color = LiquidPalette.TextMuted,
                             fontSize = 12.sp
                         )
                     } else {
                         LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            result.forEach { (mode, packages) ->
+                            visibleResult.forEach { (mode, packages) ->
                                 item(key = "head_${mode.name}") {
                                     Text(
                                         text = "${mode.label} · ${packages.size}",
