@@ -73,6 +73,10 @@ object LiquidPalette {
     var TextMuted by mutableStateOf(Color(0xFFCBD5E1))
         private set
 
+    /** 落在「墨色」（用 TextPrimary 画的实心胶囊）上的文字色。 */
+    var TextOnPrimary by mutableStateOf(Color(0xFF0B1220))
+        private set
+
     private val LightPrimary = Color(0xFF0B1220)
     private val LightSecondary = Color(0xFF1E293B)
     private val LightMuted = Color(0xFF475569)
@@ -82,6 +86,7 @@ object LiquidPalette {
         TextPrimary = if (onLightBackground) LightPrimary else Color(0xFFF8FAFC)
         TextSecondary = if (onLightBackground) LightSecondary else Color(0xFFE2E8F0)
         TextMuted = if (onLightBackground) LightMuted else Color(0xFFCBD5E1)
+        TextOnPrimary = if (onLightBackground) Color(0xFFFFFFFF) else Color(0xFF0B1220)
     }
 }
 

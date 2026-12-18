@@ -126,6 +126,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -207,6 +208,27 @@ class MainActivity : ComponentActivity() {
             // 个别机型不允许改 display mode，保持系统默认即可
         }
     }
+}
+
+/**
+ * 排版比例（参考 iOS 26 的 SF/PingFang 层级）：字号少而准，靠字重和「墨/钛」两级颜色拉开层次。
+ * 之前字号都挤在 10–14sp，标题只比正文大 1.5sp —— 这就是"排版烂"的根子。
+ */
+private object AppType {
+    val LargeTitle = TextStyle(fontSize = 27.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.4).sp, lineHeight = 33.sp)
+    val Title = TextStyle(fontSize = 21.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.25).sp, lineHeight = 26.sp)
+    val Section = TextStyle(fontSize = 19.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.1).sp)
+    val CardTitle = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.1).sp, lineHeight = 22.sp)
+    val Body = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Normal, lineHeight = 21.sp)
+    val Subhead = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Medium, lineHeight = 19.sp)
+    val Caption = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Medium, lineHeight = 16.sp)
+    val Footnote = TextStyle(fontSize = 11.sp, fontWeight = FontWeight.Medium, lineHeight = 14.sp)
+    val Mono = TextStyle(
+        fontSize = 11.sp,
+        fontWeight = FontWeight.Medium,
+        fontFamily = FontFamily.Monospace,
+        letterSpacing = 0.2.sp
+    )
 }
 
 @Composable
@@ -415,7 +437,7 @@ LiquidNotice.error("图片读取失败，换一张试试")
                                 Column(
                                     modifier = Modifier
                                         .fillMaxSize()
-                                        .padding(top = statusBarPad + 208.dp, start = 16.dp, end = 16.dp),
+                                        .padding(top = statusBarPad + 232.dp, start = 16.dp, end = 16.dp),
                                     verticalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
                                     repeat(6) {
@@ -427,7 +449,7 @@ LiquidNotice.error("图片读取失败，换一张试试")
                                     state = appListState,
                                     modifier = Modifier.fillMaxSize(),
                                     contentPadding = PaddingValues(
-                                        top = statusBarPad + 208.dp,
+                                        top = statusBarPad + 232.dp,
                                         bottom = navBarPad + 94.dp,
                                         start = 16.dp,
                                         end = 16.dp
@@ -492,7 +514,7 @@ LiquidNotice.show("未找到应用：$pkg")
                                 .clipToBounds()
                                 // 往下滑时整块顶栏收起，往上滑自动回来
                                 .graphicsLayer {
-                                    translationY = -headerCollapse * (statusBarPad.toPx() + 208.dp.toPx())
+                                    translationY = -headerCollapse * (statusBarPad.toPx() + 232.dp.toPx())
                                     alpha = 1f - headerCollapse
                                 }
                         ) {
@@ -500,15 +522,15 @@ LiquidNotice.show("未找到应用：$pkg")
                                 hazeState = topBarHazeState,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(188.dp)
+                                    .height(212.dp)
                                     .staggeredReveal(
                                         index = 0,
                                         enabled = bgConfig.motionEnabled,
                                         distanceDp = -14f,
                                         durationMs = 480
                                     ),
-                                shape = RoundedCornerShape(26.dp),
-                                cornerRadiusDp = 26.dp,
+                                shape = RoundedCornerShape(28.dp),
+                                cornerRadiusDp = 28.dp,
                                 blurRadius = (bgConfig.blurStrengthDp + 4f).dp,
                                 tintAlpha = 0.12f,
                                 sheen = bgConfig.motionEnabled,
@@ -518,7 +540,7 @@ LiquidNotice.show("未找到应用：$pkg")
                                 Column(
                                     modifier = Modifier
                                         .fillMaxSize()
-                                        .padding(horizontal = 14.dp, vertical = 16.dp)
+                                        .padding(horizontal = 18.dp, vertical = 14.dp)
                                 ) {
                                     val animatedCount by animateIntAsState(
                                         targetValue = filteredCount,
@@ -532,8 +554,8 @@ LiquidNotice.show("未找到应用：$pkg")
                                     ) {
                                         Box(
                                             modifier = Modifier
-                                                .size(34.dp)
-                                                .clip(RoundedCornerShape(11.dp))
+                                                .size(30.dp)
+                                                .clip(RoundedCornerShape(9.dp))
                                                 .background(
                                                     Brush.linearGradient(
                                                         listOf(LiquidPalette.CyanGlow, LiquidPalette.VioletGlow)
@@ -545,44 +567,36 @@ LiquidNotice.show("未找到应用：$pkg")
                                                 imageVector = Icons.Rounded.Shield,
                                                 contentDescription = null,
                                                 tint = Color.White,
-                                                modifier = Modifier.size(19.dp)
+                                                modifier = Modifier.size(17.dp)
                                             )
                                         }
-                                        Spacer(modifier = Modifier.width(9.dp))
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = "Liquid AppOps",
-                                                color = LiquidPalette.TextPrimary,
-                                                fontSize = 16.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                letterSpacing = 0.2.sp,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                            Text(
-                                                text = "权限中枢 · ${animatedCount} 个应用",
-                                                color = LiquidPalette.TextMuted,
-                                                fontSize = 10.sp,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
+                                        Spacer(modifier = Modifier.width(10.dp))
+                                        // 工具栏一行只放小标（署名）和动作；大标题另起一行，像 iOS 的大标题导航
+                                        Text(
+                                            text = "权限中枢 · ${animatedCount} 个应用",
+                                            color = LiquidPalette.TextMuted,
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f)
+                                        )
                                         Spacer(modifier = Modifier.width(6.dp))
 
                                         Box(
                                             contentAlignment = Alignment.Center,
                                             modifier = Modifier
-                                                .size(30.dp)
+                                                .size(36.dp)
                                                 .clip(CircleShape)
-                                                .background(Color.White.copy(alpha = 0.10f))
-                                                .border(1.dp, Color.White.copy(alpha = 0.20f), CircleShape)
+                                                .background(Color.White.copy(alpha = 0.14f))
+                                                .border(1.dp, Color.White.copy(alpha = 0.24f), CircleShape)
                                                 .liquidPress { showAppearanceSheet = true }
                                         ) {
                                             Icon(
                                                 imageVector = Icons.Rounded.Palette,
                                                 contentDescription = "更换背景",
-                                                tint = LiquidPalette.CyanGlow,
-                                                modifier = Modifier.size(16.dp)
+                                                tint = LiquidPalette.TextPrimary,
+                                                modifier = Modifier.size(17.dp)
                                             )
                                         }
 
@@ -591,17 +605,17 @@ LiquidNotice.show("未找到应用：$pkg")
                                         Box(
                                             contentAlignment = Alignment.Center,
                                             modifier = Modifier
-                                                .size(30.dp)
+                                                .size(36.dp)
                                                 .clip(CircleShape)
-                                                .background(Color.White.copy(alpha = 0.10f))
-                                                .border(1.dp, Color.White.copy(alpha = 0.20f), CircleShape)
+                                                .background(Color.White.copy(alpha = 0.14f))
+                                                .border(1.dp, Color.White.copy(alpha = 0.24f), CircleShape)
                                                 .liquidPress { showPermissionBrowser = true }
                                         ) {
                                             Icon(
                                                 imageVector = Icons.Rounded.Security,
                                                 contentDescription = "按权限查看",
-                                                tint = LiquidPalette.VioletGlow,
-                                                modifier = Modifier.size(16.dp)
+                                                tint = LiquidPalette.TextPrimary,
+                                                modifier = Modifier.size(17.dp)
                                             )
                                         }
 
@@ -654,6 +668,14 @@ LiquidNotice.error("未获取到 Root，请在 KernelSU / Magisk 里授予本应
                                         }
                                     }
 
+                                    Spacer(modifier = Modifier.height(8.dp))
+                                    Text(
+                                        text = "Liquid AppOps",
+                                        color = LiquidPalette.TextPrimary,
+                                        style = AppType.LargeTitle,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
                                     Spacer(modifier = Modifier.weight(1f))
 
                                     val searchBorder by animateColorAsState(
@@ -678,20 +700,20 @@ LiquidNotice.error("未获取到 Root，请在 KernelSU / Magisk 里授予本应
                                         verticalAlignment = Alignment.CenterVertically,
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .height(40.dp)
-                                            .clip(RoundedCornerShape(13.dp))
+                                            .height(44.dp)
+                                            .clip(CircleShape)
                                             .background(searchFill)
                                             .border(
                                                 1.dp,
                                                 searchBorder,
-                                                RoundedCornerShape(13.dp)
+                                                CircleShape
                                             )
-                                            .padding(horizontal = 12.dp)
+                                            .padding(horizontal = 16.dp)
                                     ) {
                                         Icon(
                                             Icons.Rounded.Search,
                                             contentDescription = null,
-                                            tint = LiquidPalette.CyanGlow,
+                                            tint = LiquidPalette.TextSecondary,
                                             modifier = Modifier.size(18.dp)
                                         )
                                         Spacer(modifier = Modifier.width(8.dp))
@@ -700,7 +722,7 @@ LiquidNotice.error("未获取到 Root，请在 KernelSU / Magisk 里授予本应
                                                 Text(
                                                     text = "搜索应用名称或包名...",
                                                     color = LiquidPalette.TextMuted,
-                                                    fontSize = 13.sp,
+                                                    fontSize = 15.sp,
                                                     maxLines = 1
                                                 )
                                             }
@@ -710,7 +732,7 @@ LiquidNotice.error("未获取到 Root，请在 KernelSU / Magisk 里授予本应
                                                 singleLine = true,
                                                 textStyle = TextStyle(
                                                     color = LiquidPalette.TextPrimary,
-                                                    fontSize = 13.sp
+                                                    fontSize = 15.sp
                                                 ),
                                                 cursorBrush = SolidColor(LiquidPalette.CyanGlow),
                                                 modifier = Modifier
@@ -940,8 +962,8 @@ if (result.ok) LiquidNotice.success(toast) else LiquidNotice.error(toast)
                     ) {
                         LiquidGlassCard(
                             hazeState = topBarHazeState,
-                            shape = RoundedCornerShape(24.dp),
-                            cornerRadiusDp = 24.dp,
+                            shape = RoundedCornerShape(26.dp),
+                            cornerRadiusDp = 26.dp,
                             blurRadius = (bgConfig.blurStrengthDp + 4f).dp,
                             tintAlpha = 0.13f,
                             sheen = bgConfig.motionEnabled,
@@ -955,7 +977,7 @@ if (result.ok) LiquidNotice.success(toast) else LiquidNotice.error(toast)
                                     durationMs = 460
                                 )
                         ) {
-                            Column(modifier = Modifier.padding(14.dp)) {
+                            Column(modifier = Modifier.padding(16.dp)) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     modifier = Modifier.fillMaxWidth()
@@ -967,21 +989,22 @@ if (result.ok) LiquidNotice.success(toast) else LiquidNotice.error(toast)
                                         onClick = { closeAppDetail() }
                                     )
                                     Spacer(modifier = Modifier.width(10.dp))
-                                    AppIconBadge(app = detailApp, sizeDp = 38)
+                                    AppIconBadge(app = detailApp, sizeDp = 44)
                                     Spacer(modifier = Modifier.width(10.dp))
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
                                             text = detailApp.appName,
                                             color = LiquidPalette.TextPrimary,
-                                            fontSize = 16.sp,
+                                            fontSize = 20.sp,
                                             fontWeight = FontWeight.Bold,
+                                            letterSpacing = (-0.2).sp,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
                                         Text(
                                             text = "${detailApp.packageName} · UID ${detailApp.uid}",
                                             color = LiquidPalette.TextMuted,
-                                            fontSize = 11.sp,
+                                            fontSize = 12.sp,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
@@ -1001,16 +1024,16 @@ if (result.ok) LiquidNotice.success(toast) else LiquidNotice.error(toast)
                                     horizontalArrangement = Arrangement.Center,
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .clip(RoundedCornerShape(13.dp))
+                                        .clip(RoundedCornerShape(16.dp))
                                         .background(
                                             Brush.horizontalGradient(
                                                 listOf(
-                                                    LiquidPalette.CyanGlow.copy(alpha = 0.25f),
-                                                    LiquidPalette.VioletGlow.copy(alpha = 0.25f)
+                                                    LiquidPalette.CyanGlow.copy(alpha = 0.18f),
+                                                    LiquidPalette.VioletGlow.copy(alpha = 0.18f)
                                                 )
                                             )
                                         )
-                                        .border(1.dp, Color.White.copy(alpha = 0.32f), RoundedCornerShape(13.dp))
+                                        .border(1.dp, Color.White.copy(alpha = 0.26f), RoundedCornerShape(16.dp))
                                         .clickable {
                                             scope.launch {
                                                 val count = RootAppOpsRepository.applyPrivacyHardeningPreset(detailApp.packageName)
@@ -1018,19 +1041,19 @@ LiquidNotice.success("已忽略 $count 项高敏后台与剪贴板权限")
                                                 appOpsList = RootAppOpsRepository.getAppOpsForPackage(detailApp.packageName)
                                             }
                                         }
-                                        .padding(vertical = 9.dp, horizontal = 12.dp)
+                                        .padding(vertical = 11.dp, horizontal = 14.dp)
                                 ) {
                                     Icon(
                                         Icons.Rounded.Security,
                                         contentDescription = null,
-                                        tint = LiquidPalette.CyanGlow,
-                                        modifier = Modifier.size(16.dp)
+                                        tint = LiquidPalette.TextPrimary,
+                                        modifier = Modifier.size(17.dp)
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text(
                                         text = "一键防毒瘤（剪贴板 / 后台 / 唤醒锁 / 设备指纹 / 账户）",
                                         color = LiquidPalette.TextPrimary,
-                                        fontSize = 11.5.sp,
+                                        fontSize = 13.5.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
@@ -1540,8 +1563,8 @@ private fun AppItemGlassRow(
 ) {
     LiquidGlassCard(
         hazeState = hazeState,
-        shape = RoundedCornerShape(18.dp),
-        cornerRadiusDp = 18.dp,
+        shape = RoundedCornerShape(22.dp),
+        cornerRadiusDp = 22.dp,
         blurRadius = blurRadiusDp,
         tintAlpha = 0.06f,
         modifier = Modifier
@@ -1552,25 +1575,24 @@ private fun AppItemGlassRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 9.dp),
+                .padding(horizontal = 14.dp, vertical = 11.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            AppIconBadge(app = app, sizeDp = 40)
-            Spacer(modifier = Modifier.width(11.dp))
+            AppIconBadge(app = app, sizeDp = 44)
+            Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = app.appName,
                     color = LiquidPalette.TextPrimary,
-                    fontSize = 14.5.sp,
-                    fontWeight = FontWeight.SemiBold,
+                    style = AppType.CardTitle,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                Spacer(modifier = Modifier.height(1.dp))
+                Spacer(modifier = Modifier.height(2.dp))
                 Text(
                     text = app.packageName,
-                    color = LiquidPalette.TextMuted.copy(alpha = 0.55f),
-                    fontSize = 10.5.sp,
+                    color = LiquidPalette.TextMuted.copy(alpha = 0.75f),
+                    fontSize = 12.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -1582,9 +1604,9 @@ private fun AppItemGlassRow(
                         .clip(RoundedCornerShape(8.dp))
                         .background(LiquidPalette.AmberGlow.copy(alpha = 0.18f))
                         .border(1.dp, LiquidPalette.AmberGlow.copy(alpha = 0.45f), RoundedCornerShape(8.dp))
-                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                        .padding(horizontal = 7.dp, vertical = 3.dp)
                 ) {
-                    Text("系统", color = LiquidPalette.AmberGlow, fontSize = 10.sp, maxLines = 1)
+                    Text("系统", color = LiquidPalette.AmberGlow, fontSize = 11.sp, fontWeight = FontWeight.Medium, maxLines = 1)
                 }
             }
             Spacer(modifier = Modifier.width(4.dp))
@@ -1614,41 +1636,28 @@ private fun SegmentedFilter(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(34.dp)
+            .height(36.dp)
             .clip(CircleShape)
-            .background(Color.White.copy(alpha = 0.055f))
+            .background(Color.White.copy(alpha = 0.07f))
             .border(1.dp, Color.White.copy(alpha = 0.10f), CircleShape)
     ) {
         Canvas(modifier = Modifier.matchParentSize()) {
             val slot = size.width / options.size
             val left = position.coerceIn(0f, (options.size - 1).toFloat()) * slot
             val inset = 2.dp.toPx()
+            // iOS 26 的分段控件：选中项是一颗「墨色」胶囊，而不是彩色玻璃
             drawRoundRect(
-                brush = Brush.verticalGradient(
-                    colors = listOf(
-                        Color.White.copy(alpha = 0.16f),
-                        LiquidPalette.CyanGlow.copy(alpha = 0.10f)
-                    ),
-                    startY = 0f,
-                    endY = size.height
-                ),
+                color = LiquidPalette.TextPrimary.copy(alpha = 0.92f),
                 topLeft = Offset(left + inset, inset),
                 size = Size(slot - inset * 2, size.height - inset * 2),
                 cornerRadius = CornerRadius(size.height / 2f)
-            )
-            drawRoundRect(
-                color = Color.White.copy(alpha = 0.16f),
-                topLeft = Offset(left + inset, inset),
-                size = Size(slot - inset * 2, size.height - inset * 2),
-                cornerRadius = CornerRadius(size.height / 2f),
-                style = Stroke(width = 1.dp.toPx())
             )
         }
         Row(modifier = Modifier.fillMaxSize()) {
             options.forEachIndexed { index, label ->
                 val selected = index == selectedIndex
                 val textColor by animateColorAsState(
-                    targetValue = if (selected) LiquidPalette.TextPrimary else LiquidPalette.TextMuted.copy(alpha = 0.7f),
+                    targetValue = if (selected) LiquidPalette.TextOnPrimary else LiquidPalette.TextMuted.copy(alpha = 0.85f),
                     animationSpec = tween(200),
                     label = "segmented_text_$index"
                 )
@@ -1672,8 +1681,8 @@ private fun SegmentedFilter(
                     Text(
                         text = label,
                         color = textColor,
-                        fontSize = 11.5.sp,
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                        fontSize = 13.sp,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                         maxLines = 1
                     )
                 }
@@ -1691,22 +1700,22 @@ private fun appFilterMatches(app: AppInfoItem, filter: Int): Boolean = when (fil
 @Composable
 private fun FilterPill(label: String, selected: Boolean, onClick: () -> Unit) {
     val bgColor by animateColorAsState(
-        targetValue = if (selected) LiquidPalette.CyanGlow.copy(alpha = 0.28f) else Color.White.copy(alpha = 0.10f),
+        targetValue = if (selected) LiquidPalette.TextPrimary.copy(alpha = 0.90f) else Color.White.copy(alpha = 0.10f),
         animationSpec = tween(LiquidMotion.BaseMs),
         label = "pill_bg"
     )
     val borderColor by animateColorAsState(
-        targetValue = if (selected) LiquidPalette.CyanGlow.copy(alpha = 0.85f) else Color.White.copy(alpha = 0.22f),
+        targetValue = if (selected) Color.Transparent else Color.White.copy(alpha = 0.18f),
         animationSpec = tween(LiquidMotion.BaseMs),
         label = "pill_border"
     )
     val textColor by animateColorAsState(
-        targetValue = if (selected) LiquidPalette.TextPrimary else LiquidPalette.TextSecondary,
+        targetValue = if (selected) LiquidPalette.TextOnPrimary else LiquidPalette.TextSecondary,
         animationSpec = tween(LiquidMotion.BaseMs),
         label = "pill_text"
     )
     val scale by animateFloatAsState(
-        targetValue = if (selected) 1.045f else 1f,
+        targetValue = 1f,
         animationSpec = spring(dampingRatio = 0.58f, stiffness = Spring.StiffnessMediumLow),
         label = "pill_scale"
     )
@@ -1721,13 +1730,13 @@ private fun FilterPill(label: String, selected: Boolean, onClick: () -> Unit) {
             .background(bgColor)
             .border(1.dp, borderColor, CircleShape)
             .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 5.dp)
+            .padding(horizontal = 14.dp, vertical = 7.dp)
     ) {
         Text(
             text = label,
             color = textColor,
-            fontSize = 11.5.sp,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            fontSize = 13.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
             maxLines = 1,
             softWrap = false
         )
@@ -1758,8 +1767,8 @@ private fun AppOpGlassItemCard(
 
     LiquidGlassCard(
         hazeState = hazeState,
-        shape = RoundedCornerShape(20.dp),
-        cornerRadiusDp = 20.dp,
+        shape = RoundedCornerShape(22.dp),
+        cornerRadiusDp = 22.dp,
         blurRadius = blurRadiusDp,
         tintAlpha = 0.09f,
         accentGlow = accentColor,
@@ -1769,7 +1778,7 @@ private fun AppOpGlassItemCard(
             .fillMaxWidth()
             .staggeredReveal(index = revealIndex, enabled = motionEnabled)
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
+        Column(modifier = Modifier.padding(16.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -1779,16 +1788,15 @@ private fun AppOpGlassItemCard(
                     Text(
                         text = item.title,
                         color = LiquidPalette.TextPrimary,
-                        fontSize = 14.5.sp,
-                        fontWeight = FontWeight.SemiBold,
+                        style = AppType.CardTitle,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
                         text = item.opName,
-                        color = LiquidPalette.CyanGlow.copy(alpha = 0.85f),
-                        fontSize = 11.sp,
+                        color = LiquidPalette.TextMuted,
+                        style = AppType.Mono,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -1797,13 +1805,13 @@ private fun AppOpGlassItemCard(
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))
-                        .background(Color.White.copy(alpha = 0.12f))
-                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                        .background(Color.White.copy(alpha = 0.10f))
+                        .padding(horizontal = 9.dp, vertical = 4.dp)
                 ) {
                     Text(
                         text = item.category,
                         color = LiquidPalette.TextSecondary,
-                        fontSize = 10.sp,
+                        fontSize = 11.sp,
                         maxLines = 1,
                         softWrap = false
                     )
@@ -1815,7 +1823,7 @@ private fun AppOpGlassItemCard(
                 Text(
                     text = item.lastAccessInfo,
                     color = LiquidPalette.TextMuted,
-                    fontSize = 11.sp,
+                    fontSize = 12.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -1848,7 +1856,7 @@ private fun AppOpGlassItemCard(
                 }
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(12.dp))
 
             if (vendorManaged) {
                 VendorOpEntryRow(onOpenVendorSettings = onOpenVendorSettings)
@@ -1893,12 +1901,12 @@ private fun AppOpGlassItemCard(
                                 scaleX = pillScale
                                 scaleY = pillScale
                             }
-                            .clip(RoundedCornerShape(11.dp))
+                            .clip(RoundedCornerShape(13.dp))
                             .background(pillBg)
                             .border(
                                 width = 1.dp,
                                 color = pillBorder,
-                                shape = RoundedCornerShape(11.dp)
+                                shape = RoundedCornerShape(13.dp)
                             )
                             .clickable {
                                 if (!isSelected) {
@@ -1906,14 +1914,14 @@ private fun AppOpGlassItemCard(
                                 }
                                 onSelectMode(mode)
                             }
-                            .padding(vertical = 7.dp),
+                            .padding(vertical = 10.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
                             text = mode.label,
                             color = pillText,
-                            fontSize = 11.5.sp,
-                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                            fontSize = 13.sp,
+                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
                             maxLines = 1,
                             softWrap = false
                         )
