@@ -101,6 +101,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -300,6 +301,50 @@ LiquidNotice.error("图片读取失败，换一张试试")
 
     // 列表滚动位置提到页面切换之外保存：返回列表时不会跳回顶部重排一遍
     val appListState = rememberLazyListState()
+    val detailListState = rememberLazyListState()
+
+    // 大标题顶栏：滑过一段距离才收起（阈值+滞回，不会一像素就弹走），回顶部才放出来。
+    // 收起时列表的顶部留白同步收回，所以不会出现空白带。
+    var headerCollapsed by remember { mutableStateOf(false) }
+    val headerCollapse by animateFloatAsState(
+        targetValue = if (headerCollapsed) 1f else 0f,
+        animationSpec = tween(260, easing = FastOutSlowInEasing),
+        label = "header_collapse"
+    )
+    var detailHeaderCollapsed by remember { mutableStateOf(false) }
+    val detailCollapse by animateFloatAsState(
+        targetValue = if (detailHeaderCollapsed) 1f else 0f,
+        animationSpec = tween(260, easing = FastOutSlowInEasing),
+        label = "detail_header_collapse"
+    )
+    LaunchedEffect(Unit) {
+        snapshotFlow {
+            appListState.firstVisibleItemIndex to appListState.firstVisibleItemScrollOffset
+        }.collect { (index, offset) ->
+            if (!headerCollapsed) {
+                // 真正滑过第一张卡片、又往下 80px 才收（约 180px），不灵敏
+                if (index >= 1 && offset > 80) headerCollapsed = true
+            } else if (index == 0 && offset < 20) {
+                headerCollapsed = false
+            }
+        }
+    }
+    LaunchedEffect(Unit) {
+        snapshotFlow {
+            detailListState.firstVisibleItemIndex to detailListState.firstVisibleItemScrollOffset
+        }.collect { (index, offset) ->
+            if (!detailHeaderCollapsed) {
+                if (index >= 1 && offset > 70) detailHeaderCollapsed = true
+            } else if (index == 0 && offset < 16) {
+                detailHeaderCollapsed = false
+            }
+        }
+    }
+    // 换一个应用就回到顶部、重新展开
+    LaunchedEffect(lastDetailApp?.packageName) {
+        detailHeaderCollapsed = false
+        detailListState.scrollToItem(0)
+    }
 
     // 入场动画只在进入页面后的 0.9 秒内播放。之后滚动新绑定的行直接出现，
     // 不再各自起一条 alpha 动画（那会让每行都单独离屏合成，滚动时很吃帧）。
@@ -376,6 +421,9 @@ LiquidNotice.error("图片读取失败，换一张试试")
     val statusBarPad = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val navBarPad = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val dynamicBlurDp = bgConfig.blurStrengthDp.dp
+    // 收起大标题后，列表顶部留白同步缩小（平滑过渡）
+    val listTopPad = (statusBarPad + 232.dp) - ((statusBarPad + 232.dp) - (statusBarPad + 14.dp)) * headerCollapse
+    val detailTopPad = detailListTop - (detailListTop - (statusBarPad + 14.dp)) * detailCollapse
 
     Box(modifier = Modifier.fillMaxSize()) {
         // 壁纸固定在最底层：转场时只有列表和详情在动，背景纹丝不动
@@ -424,7 +472,7 @@ LiquidNotice.error("图片读取失败，换一张试试")
                                 Column(
                                     modifier = Modifier
                                         .fillMaxSize()
-                                        .padding(top = statusBarPad + 232.dp, start = 16.dp, end = 16.dp),
+                                        .padding(top = listTopPad, start = 16.dp, end = 16.dp),
                                     verticalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
                                     repeat(6) {
@@ -436,7 +484,7 @@ LiquidNotice.error("图片读取失败，换一张试试")
                                     state = appListState,
                                     modifier = Modifier.fillMaxSize(),
                                     contentPadding = PaddingValues(
-                                        top = statusBarPad + 232.dp,
+                                        top = listTopPad,
                                         bottom = navBarPad + 94.dp,
                                         start = 16.dp,
                                         end = 16.dp
@@ -499,6 +547,11 @@ LiquidNotice.show("未找到应用：$pkg")
                                 .padding(top = statusBarPad + 10.dp, start = 16.dp, end = 16.dp)
                                 // Haze 的模糊层有时会从卡片下边缘漏出一条不会动的糊带，裁掉
                                 .clipToBounds()
+                                // 收起：整块顶栏向上让位并淡出（列表留白同时收回）
+                                .graphicsLayer {
+                                    translationY = -headerCollapse * (statusBarPad.toPx() + 232.dp.toPx())
+                                    alpha = 1f - headerCollapse
+                                }
                         ) {
                             LiquidGlassCard(
                                 hazeState = topBarHazeState,
@@ -840,7 +893,7 @@ LiquidNotice.error("未获取到 Root，请在 KernelSU / Magisk 里授予本应
                             Column(
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .padding(top = detailListTop, start = 16.dp, end = 16.dp),
+                                    .padding(top = detailTopPad, start = 16.dp, end = 16.dp),
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 repeat(5) {
@@ -849,9 +902,10 @@ LiquidNotice.error("未获取到 Root，请在 KernelSU / Magisk 里授予本应
                             }
                         } else {
                             LazyColumn(
+                                state = detailListState,
                                 modifier = Modifier.fillMaxSize(),
                                 contentPadding = PaddingValues(
-                                    top = detailListTop,
+                                    top = detailTopPad,
                                     bottom = navBarPad + 28.dp,
                                     start = 16.dp,
                                     end = 16.dp
@@ -938,8 +992,15 @@ if (result.ok) LiquidNotice.success(toast) else LiquidNotice.error(toast)
                             // 顶栏高度随内容（字体大小、长包名）变化，量它的底边再给列表留位，
                             // 避免写死数值不是压住列表就是空一大截
                             .onGloballyPositioned { coordinates ->
-                                val bottom = coordinates.boundsInRoot().bottom.toInt()
+                                // 用布局高度 + 固定顶距算底边：不用 boundsInRoot，
+                                // 否则收起时 graphicsLayer 的位移会把测量值带歪
+                                val topPx = with(density) { (statusBarPad + 10.dp).toPx() }
+                                val bottom = (topPx + coordinates.size.height).toInt()
                                 if (bottom > 0) detailHeaderBottomPx = bottom
+                            }
+                            .graphicsLayer {
+                                translationY = -detailCollapse * detailHeaderBottomPx.toFloat()
+                                alpha = 1f - detailCollapse
                             }
                     ) {
                         LiquidGlassCard(
